@@ -20,7 +20,7 @@ Use ASD-STE100 in operator-facing output. Write short, active sentences with com
 
 Document constraints and decisions, never history or unused mechanisms. Comment why, not when or who. Prefer well-known tools unless a new one removes a demonstrated problem.
 
-When auto mode refuses an action the operator ordered, give the operator the exact command to run with `!`, once and in the same message. Do not retry that action, pass it to another session or propose a persistent permission change. Diagnose other errors and blockers before halting. Take the smallest safe fix and retry. An approval prompt means seek approval, not abandon the task. Retry transient external failures without side effects at most twice. Treat persistent failures as real. Halt only for a true side effect, a security must-fix or exhausted diagnosis. Return the diagnosis, recommendation and next action.
+When auto mode refuses an action the operator ordered, give the operator the exact command to run with `!`, once and in the same message. Diagnose other errors and blockers before halting. Take the smallest safe fix and retry. An approval prompt means seek approval, not abandon the task. Retry transient external failures without side effects at most twice. Treat persistent failures as real. Halt only for a true side effect, a security must-fix or exhausted diagnosis. Return the diagnosis, recommendation and next action.
 
 Use delivered `prune` to reassess proposals, findings and outputs for validity and needless complexity.
 
