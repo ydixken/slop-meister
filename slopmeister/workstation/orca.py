@@ -151,18 +151,23 @@ def _runtime(home: Path) -> tuple[str, str, str]:
             for t in meta["transports"]
             if isinstance(t, dict) and t.get("kind") == "unix"
         ]
-        found = (unix[0] if unix else None, meta["authToken"], meta["runtimeId"])
+        endpoint = unix[0] if unix else None
+        token, runtime_id = meta["authToken"], meta["runtimeId"]
+        if (
+            isinstance(endpoint, str)
+            and endpoint
+            and isinstance(token, str)
+            and token
+            and isinstance(runtime_id, str)
+            and runtime_id
+            and _trusted(Path(endpoint))
+        ):
+            return endpoint, token, runtime_id
     except OSError, ValueError, TypeError, KeyError:
-        found = None
-    if (
-        found is None
-        or not all(isinstance(v, str) and v for v in found)
-        or not _trusted(Path(found[0]))
-    ):
-        raise SlopmeisterError(
-            f"Orca is not running, or its runtime file is not private to you, {RUNTIME_GUIDE}"
-        )
-    return found
+        pass
+    raise SlopmeisterError(
+        f"Orca is not running, or its runtime file is not private to you, {RUNTIME_GUIDE}"
+    )
 
 
 def _printable(text: object, token: str) -> str:
@@ -203,7 +208,9 @@ def _call(runtime: tuple[str, str, str], method: str, params: dict | None = None
     if not isinstance(reply, dict) or reply.get("id") != request["id"]:
         raise SlopmeisterError(f"Orca runtime call {method} got a reply to another request")
     if reply.get("ok") is not True:
-        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        error = reply.get("error")
+        if not isinstance(error, dict):
+            error = {}
         code, message = (_printable(error.get(key), token) for key in ("code", "message"))
         reason = f"{code} {message}".strip()
         raise SlopmeisterError(f"Orca refused {method}: {reason or 'no reason given'}")

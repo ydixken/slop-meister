@@ -283,8 +283,10 @@ def _grove(home: Path) -> Result:
     if not os.path.lexists(settings):
         return Result("grove", "ok", f"Mac Grove {prerequisites.NOT_SET_UP}", "none")
     try:
-        config = bloom._config(settings)
-        remote_ssh.argv(home, config.get("host"), "")
+        alias = bloom._config(settings).get("host")
+        if not isinstance(alias, str):
+            raise ValueError("invalid Grove host")
+        remote_ssh.argv(home, alias, "")
     except OSError, ValueError:
         return Result("grove", "problem", "Mac Grove setup missing or invalid", bloom.MAC_SETUP)
     return Result("grove", "ok", "Mac settings and SSH alias valid; network not checked", "none")

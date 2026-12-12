@@ -106,10 +106,13 @@ class PeerServer(socketserver.ThreadingUnixStreamServer):
         self, request: socket.socket | tuple[bytes, socket.socket], client_address: object
     ) -> bool:
         # A stream server only receives sockets, the pair type belongs to datagram servers.
-        if not isinstance(request, socket.socket):
+        option = getattr(socket, "SO_PEERCRED", None)
+        if not isinstance(request, socket.socket) or not isinstance(option, int):
             return False
-        peer = request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-        return struct.unpack("3i", peer)[1] == self.uid
+        with suppress(OSError, struct.error):
+            peer = request.getsockopt(socket.SOL_SOCKET, option, struct.calcsize("3i"))
+            return struct.unpack("3i", peer)[1] == self.uid
+        return False
 
     def handle_error(self, request: object, client_address: object) -> None:
         print(f"decision-board: request failed: {sys.exception()!r}", file=sys.stderr)

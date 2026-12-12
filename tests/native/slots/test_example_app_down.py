@@ -105,6 +105,7 @@ def _assert_released(tmp_path: Path, repository: Path, env: dict[str, str]) -> N
             f"{error}\ncommand: {output.read_text() if output.exists() else 'not written'}"
             f"\nresult: {log.read_text() if log and log.exists() else 'not written'}"
         ) from error
+    assert log is not None
     assert "slopmeister-slot1 released, data worktree" in log.read_text()
     assert str(log) in Path(env["OUT"]).read_text()
     assert Path(env["OUT"]).read_text().startswith(REPORT) and log.read_text().startswith(REPORT)
