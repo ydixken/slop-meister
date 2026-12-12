@@ -37,6 +37,7 @@ rules	permissions.rules	all
 rules	permission.json	all
 rules	agy-settings.json	all
 settings	settings.json	code
+bot	cain-slopmeister-bot/SOUL.md	home
 bot	dispatcher/SOUL.md	home
 bot	lead/SOUL.md	home
 settings	bot-settings.json.tmpl	home

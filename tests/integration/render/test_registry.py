@@ -313,7 +313,7 @@ def test_every_rendered_bot_soul_carries_the_shared_part_and_its_hard_limits():
     """Bug: a new bot starts from nothing and repeats the managers' habits or drops a limit."""
     shared = (ROOT / "plots/home/orca/bots/bot.md").read_text()
     souls = sorted((DIST / "orca/bots").glob("*/SOUL.md"))
-    assert [soul.parent.name for soul in souls] == ["dispatcher", "lead"]
+    assert [soul.parent.name for soul in souls] == ["cain-slopmeister-bot", "dispatcher", "lead"]
     for soul in souls:
         # Bug: the job file's front matter, which names the bot's plots, reaches its SOUL.md.
         assert soul.read_text().startswith("# ") and soul.read_text().endswith("\n" + shared)
@@ -323,7 +323,7 @@ def test_every_rendered_bot_soul_carries_the_shared_part_and_its_hard_limits():
         "such as a production deploy, an account security setting or a Hypergrowth grant" in shared
     )
     # Bug: a renamed dispatcher bot loses the relay trust that workers give `bot:Dispatcher`.
-    assert "Your address is `bot:Dispatcher`" in (souls[0]).read_text()
+    assert "Your address is `bot:Dispatcher`" in (DIST / "orca/bots/dispatcher/SOUL.md").read_text()
 
 
 def test_check_render_is_current():

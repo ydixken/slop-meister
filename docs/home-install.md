@@ -39,8 +39,10 @@ task home:install -- \
   .vault-git/lib/slopmeister_vault/conflicts.py \
   .vault-git/lib/slopmeister_vault/obsidian.py \
   .vault-git/lib/slopmeister_vault/exclude \
+  .orca/bots/cain-slopmeister-bot/SOUL.md .orca/bots/cain-slopmeister-bot/.claude/settings.json \
   .orca/bots/dispatcher/SOUL.md .orca/bots/dispatcher/.claude/settings.json \
   .orca/bots/lead/SOUL.md .orca/bots/lead/.claude/settings.json \
+  .orca/bots/cain-slopmeister-bot/.claude/service-actions \
   .orca/bots/dispatcher/.claude/service-actions \
   .orca/bots/lead/.claude/service-actions
 ```
