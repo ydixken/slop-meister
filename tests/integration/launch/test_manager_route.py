@@ -9,6 +9,8 @@ import pytest
 from tests.integration.launch.helpers import declare, executable, launch, machine, reported, target
 
 ROUTE = "SLOPMEISTER_PROMPT_ROUTE=bot:Scout"
+LOCAL_ID = "c12660bc-991f-4bdb-b580-76853a591329"
+PAIRED_ID = "d4266734-6f5c-4964-81d0-02fbe006084a"
 # An Orca for this host and its paired hosts, answering each read from the test's own listing.
 # Like the real one, a read without --environment goes to this host, which an inherited paired
 # selector would move.
@@ -189,6 +191,9 @@ def test_codex_hook_waits_for_the_manager_only_where_a_person_answers(tmp_path, 
     ("named", "saved", "refusal"),
     [
         ("bot:Scout", "bot:Scout", None),
+        (f"bot:{LOCAL_ID}", f"bot:{LOCAL_ID}", None),
+        (f"bot:{PAIRED_ID}", f"laptop:bot:{PAIRED_ID}", None),
+        ("bot:Collision", None, "ambiguous bot address"),
         ("laptop:bot:Dispatcher", "laptop:bot:Dispatcher", None),
         # Bug: a bot on a paired host could not take its worker by its bare name.
         ("bot:Dispatcher", "laptop:bot:Dispatcher", None),
@@ -221,10 +226,19 @@ def test_worker_takes_a_bot_manager_only_from_its_hosts_bot_list(tmp_path, named
     plots = declare(tmp_path / "plots-declared", "example-app", "committed", commit="allow")
     repo = target(tmp_path / "repo")
     local = {
-        "bots": ["Scout"],
+        "bots": ["Scout", "Collision"],
+        "rows": [
+            {"name": "Build | Manager", "id": LOCAL_ID},
+            {"name": "Other", "id": "Collision"},
+            {"name": "Release Manager", "id": PAIRED_ID, "server": {"on": "laptop"}},
+        ],
         "paired": {"laptop": ["Dispatcher", "Twin", "Ghost"], "desktop": ["Twin"]},
     }
-    laptop = {"bots": ["Dispatcher", "Twin"], "paired": {"agent-host": ["Scout"]}}
+    laptop = {
+        "bots": ["Dispatcher", "Twin"],
+        "rows": [{"name": "Release Manager", "id": PAIRED_ID}],
+        "paired": {"agent-host": ["Scout"]},
+    }
     bots = orca(tmp_path, plots, local=local, laptop=laptop, **{"desktop": {"bots": ["Twin"]}})
     # An inherited paired-host selector must not move this host's lookup to another host.
     bots["ORCA_ENVIRONMENT"] = "elsewhere"
