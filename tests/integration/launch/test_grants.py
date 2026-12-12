@@ -53,10 +53,6 @@ def test_plot_grants_reach_each_tool(tmp_path, tool, grants):
     """Bug: a slopmeister worker loses its main-checkout or vault access, keeps the foreign
     agreement, rewrites the index, or cannot commit the application change it was allowed."""
     world = machine(tmp_path)
-    declaration = world.root / "plots/slopmeister/plot.toml"
-    declaration.write_text(
-        declaration.read_text().replace("[target]\n", "[target]\nunattended = true\n")
-    )
     repo = target(tmp_path / "repo")
     (repo / "AGENTS.md").write_text("foreign agreement\n")
     git(repo, "add", "AGENTS.md")

@@ -37,6 +37,8 @@ You are your owner's bot for the example-app and example-client plots...
 
 When you run `bin/slopmeister render`, Slopmeister compiles each job file into `dist/orca/bots/<name>/SOUL.md` and generates Claude bot settings with launch helpers, vault commands, and read-only [service actions](service-actions.md) for the plots that bot serves. `task home:install` then copies those files into `~/.orca/bots/<name>/`.
 
+The job file's name without `.md` is the bot's home folder, so it must match the folder Orca made for the bot. Orca keeps the bot's display name in its own `bot.json`. [`cain-slopmeister-bot.md`](../plots/home/orca/bots/cain-slopmeister-bot.md), for example, installs into `~/.orca/bots/cain-slopmeister-bot/`, the home of the bot that owns the slopmeister plot.
+
 ### Set up your bots in Orca
 
 1. Add or edit job files in `plots/home/orca/bots/` for your plots, then run `bin/slopmeister render` and `task home:install` ([Home install](home-install.md)).
