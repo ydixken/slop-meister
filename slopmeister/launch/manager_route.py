@@ -45,8 +45,10 @@ def _matches(bot: dict, key: str) -> bool:
 
 def _listed(listing: dict, key: str) -> bool:
     bots = prompt_record.local_bots(listing)
-    # A row without its name may be the manager, so it leaves the manager's absence unknown.
-    if bots is None or not all(isinstance(bot.get("name"), str) and bot["name"] for bot in bots):
+    # A row missing either part of its identity could be the manager.
+    if bots is None or not all(
+        isinstance(bot.get(field), str) and bot[field] for bot in bots for field in ("name", "id")
+    ):
         raise SlopmeisterError("unreadable_reply")
     matches = sum(_matches(bot, key) for bot in bots)
     if matches > 1:
@@ -100,6 +102,8 @@ def live(route: str) -> bool:
     checks it. An Orca failure proves nothing, so the redispatch stops instead of launching
     without it."""
     found = prompt_record.ROUTE.fullmatch(route)
+    if found is None:
+        raise die(f"Orca did not show saved manager route {route}: invalid route")
     environment, address = found[1], found[2]
     try:
         return _listed(_listing(environment), address.removeprefix("bot:"))

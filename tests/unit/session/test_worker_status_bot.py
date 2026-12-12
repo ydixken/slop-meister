@@ -10,9 +10,7 @@ from slopmeister.session import worker_status_read as status
 from slopmeister.session import worker_status_watch as watch
 
 NOW = 100 * 60_000
-
-
-BOT_ID = "3afa9bbc-4c25-4a9d-9c46-a4e2669c572f"
+BOT_ID = "aafa9bbc-4c25-4a9d-9c46-a4e2669c572f"
 CHAT = "chat-session-1"
 REMINDER_ID = "automation-1"
 
@@ -44,12 +42,13 @@ def bot_orca(monkeypatch, bots, chats=None):
     monkeypatch.setattr(status, "read_json", read)
 
 
-def test_bot_owner_verifies_by_its_folder_record_local_bot_and_chat(tmp_path, monkeypatch):
+@pytest.mark.parametrize("route", ["bot:Lead", f"bot:{BOT_ID}"])
+def test_bot_owner_verifies_by_its_folder_record_local_bot_and_chat(tmp_path, monkeypatch, route):
     workspace = bot_folder(tmp_path, monkeypatch)
     paired = {"id": "paired", "name": "Lead", "server": {"name": "linux"}}
     bot_orca(monkeypatch, [paired, {"id": BOT_ID, "name": "Lead"}])
-    owner = watch.attached_owner("orca", "bot:Lead")
-    assert owner == watch.Owner(str(workspace), CHAT, "bot:Lead")
+    owner = watch.attached_owner("orca", route)
+    assert owner == watch.Owner(str(workspace), CHAT, route)
     assert owner.lease == f"timer-{CHAT}"
     directory = watch.private_directory(workspace)
     assert directory == workspace / ".slopmeister-tmp/worker-watch"
@@ -133,6 +132,8 @@ def test_an_armed_timer_starts_through_an_unavailable_ownership_lookup(tmp_path,
         ("chats", {"ok": True, "result": {"bot": "Lead", "chats": [{"self": None}]}}, None),
         ("list", {"ok": True, "result": {}}, None),
         ("list", {"ok": True, "result": {"bots": []}}, False),
+        ("list", {"ok": True, "result": {"bots": [*LEAD, {"id": "other", "name": "Lead"}]}}, False),
+        ("list", {"ok": True, "result": {"bots": [*LEAD, {"id": "other", "name": BOT_ID}]}}, False),
         ("list", {"ok": True, "result": {"bots": [{"id": BOT_ID}]}}, None),
         ("list", {"ok": True, "result": {"bots": [{"name": "Lead"}]}}, None),
         ("list", {"ok": True, "result": {"bots": [{"id": BOT_ID, "name": ""}]}}, None),
@@ -143,15 +144,13 @@ def test_an_armed_timer_starts_through_an_unavailable_ownership_lookup(tmp_path,
     ],
 )
 def test_an_unavailable_listing_keeps_retrying(tmp_path, monkeypatch, command, answer, expected):
-    """Bug: a failed lookup, a listing without bot names, an empty name, a malformed bot or
-    chat row, or a bot record caught mid-write while Orca still lists the bot read as a changed
-    owner, so the timer released its lease and sent no stall notice."""
+    """Keep the timer alive through incomplete lookups, and refuse ambiguous ownership."""
     record = answer if command in ("record", "gone") else BOT_ID
     workspace = bot_folder(tmp_path, monkeypatch, record=record)
     bot_orca(monkeypatch, [] if command == "gone" else LEAD)
     lookup = status.read_json
     monkeypatch.setattr(status, "read_json", lambda a: answer if a[2] == command else lookup(a))
-    assert watch.Owner(str(workspace), CHAT, "bot:Lead").current("orca") is expected
+    assert watch.Owner(str(workspace), CHAT, f"bot:{BOT_ID}").current("orca") is expected
 
 
 def reminder_orca(monkeypatch, sent, pending, removal=True):

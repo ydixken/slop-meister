@@ -33,7 +33,8 @@ elif args[:2] == ["bot", "list"]:
         {{"name": name, "server": {{"name": on, "on": on}}}}
         for on, names in hosts[host].get("paired", {{}}).items() for name in names
     ]
-    rows = [{{"name": name}} for name in hosts[host].get("bots", [])] + hosts[host].get("rows", [])
+    rows = [{{"name": name, "id": "id-" + str(name)}} for name in hosts[host].get("bots", [])]
+    rows += hosts[host].get("rows", [])
     done({{"bots": rows + paired}})
 else:
     refuse("unexpected")
@@ -265,25 +266,48 @@ def test_worker_takes_a_bot_manager_only_from_its_hosts_bot_list(tmp_path, named
     assert routed(again.stdout, route) and "not live" not in again.stderr
 
 
-def test_a_nameless_local_row_never_hands_the_route_to_a_paired_bot(tmp_path):
-    """A row without its name may be the named manager on this host, so a paired bot of that name
-    must not take the route."""
+@pytest.mark.parametrize(
+    ("address", "incomplete"),
+    [("Reviewer", {"id": PAIRED_ID}), (PAIRED_ID, {"name": "Reviewer"})],
+    ids=["missing-name", "missing-id"],
+)
+def test_incomplete_local_identity_never_hands_the_route_to_a_paired_bot(
+    tmp_path, address, incomplete
+):
+    """A local row missing the requested field could be the manager."""
     world = machine(tmp_path)
     plots = declare(tmp_path / "plots-declared", "example-app", "committed", commit="allow")
     repo = target(tmp_path / "repo")
-    local = {"bots": ["Scout"], "rows": [{}], "paired": {"laptop": ["Reviewer"]}}
-    bots = orca(tmp_path, plots, local=local, laptop={"bots": ["Reviewer"]})
+    manager = {"name": "Reviewer", "id": PAIRED_ID}
+    local = {"rows": [incomplete, manager | {"server": {"on": "laptop"}}]}
+    bots = orca(tmp_path, plots, local=local, laptop={"rows": [manager]})
     result = launch(
         world,
         str(repo),
         "example-app",
         "example-app-worker",
         "--managed-by",
-        "bot:Reviewer",
+        f"bot:{address}",
         ok=None,
         **bots,
     )
     assert result.returncode != 0
-    refusal = "--managed-by bot:Reviewer: Orca did not list its bots: unreadable_reply"
+    refusal = f"--managed-by bot:{address}: Orca did not list its bots: unreadable_reply"
     assert refusal in result.stderr
     assert not (repo / ".worktrees/example-app-worker").exists()
+
+
+def test_redispatch_refuses_a_name_and_id_collision(tmp_path):
+    world = machine(tmp_path)
+    plots = declare(tmp_path / "plots-declared", "example-app", "committed", commit="allow")
+    repo = target(tmp_path / "repo")
+    manager = {"id": LOCAL_ID, "name": "Build | Manager"}
+    args = (str(repo), "example-app", "example-app-worker")
+    route = f"bot:{LOCAL_ID}"
+    launch(world, *args, "--managed-by", route, **orca(tmp_path, plots, local={"rows": [manager]}))
+    collision = {"id": PAIRED_ID, "name": LOCAL_ID}
+    env = orca(tmp_path, plots, local={"rows": [manager, collision]})
+    refused = launch(world, *args, "--redispatch", ok=None, **env)
+    assert refused.returncode != 0 and "ambiguous bot address" in refused.stderr
+    state = repo / ".git/worktrees/example-app-worker/slopmeister-config/state.json"
+    assert json.loads(state.read_text())["manager_run"] == route

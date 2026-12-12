@@ -40,11 +40,9 @@ class Owner:
         return f"timer-{self.handle}"
 
     def current(self, binary: str) -> bool | None:
-        """The one local bot of that name must own the record in this folder, because Orca can
-        give a bot a suffixed folder and keep a removed bot's folder. Orca must also name it as
-        the bot of the calling chat, so another chat cannot arm a reminder for it. None means the
-        ownership check was unavailable."""
-        name = self.run.removeprefix("bot:")
+        """Check the local bot, its folder record and its calling chat. A removed bot's folder
+        can remain. Return None when the ownership check was unavailable."""
+        address = self.run.removeprefix("bot:")
         try:
             response = status.read_json([binary, "bot", "list", "--environment", "local", "--json"])
             chats = status.read_json(
@@ -60,17 +58,19 @@ class Owner:
         chats_read = chats.get("ok") is True and isinstance(chat_rows := listing.get("chats"), list)
         chats_read = chats_read and _named(listing.get("bot")) and all(map(_chat, chat_rows))
         # A bot row without its name or ID cannot show which bot owns the folder record.
-        listed = bots is not None and all(_complete(bot) for bot in bots)
-        if response.get("ok") is not True or not listed or not chats_read:
+        listed = bots is not None and all(map(_complete, bots))
+        if response.get("ok") is not True or not chats_read or not listed or bots is None:
             return None
-        named = [bot.get("id") for bot in bots if bot.get("name") == name]
+        matches = [bot for bot in bots if address in (bot["name"], bot["id"])]
+        # Orca's chat listing identifies the owner by display name.
+        if len(matches) != 1 or sum(bot["name"] == matches[0]["name"] for bot in bots) != 1:
+            return False
+        bot = matches[0]
         record = reminder.bot_record(Path(self.workspace))
         # An unreadable record, such as one Orca is rewriting, shows no change of owner while
         # Orca still lists the bot.
-        if record is None and named:
-            return None
-        owned = named == [record]
-        return owned and reminder.own_chat(chats, name)
+        owned = record == bot["id"]
+        return None if record is None else owned and reminder.own_chat(chats, bot["name"])
 
 
 def _complete(bot: dict) -> bool:
