@@ -14,6 +14,8 @@ import sys
 from urllib.parse import urlsplit
 
 PREFIX = "slopmeister-browser-"
+OWNED = ("playwright",)
+PAGE_CLI = "playwright/node_modules/@playwright/cli/playwright-cli.js"
 TEMP_ROOT = Path("/tmp").resolve()
 # A profile holds login cookies, so it lives in the user's state folder, never in Git or the vault.
 PROFILES = Path.home() / ".local/state/slopmeister/browsers"
@@ -21,6 +23,11 @@ PROFILES = Path.home() / ".local/state/slopmeister/browsers"
 PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 # Sockets have a short path limit, so each profile's sockets, lock and display live here.
 RUNTIME = TEMP_ROOT / f"sm-browser-{os.getuid()}"
+# The page tool looks for Chrome only at these paths.
+CHROME = {
+    "linux": Path("/opt/google/chrome/chrome"),
+    "darwin": Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+}
 OPERATOR_PROFILE = {
     "linux": Path.home() / ".config/google-chrome/Default",
     "darwin": Path.home() / "Library/Application Support/Google/Chrome/Default",
@@ -217,8 +224,24 @@ def request(root: Path, engine: Path, payload: dict) -> dict:
     return execute(root, [str(engine), str(helper)], payload)
 
 
+def remove(root: Path) -> None:
+    if any(p.name not in {*OWNED, "owner.json"} for p in root.iterdir()):
+        raise ValueError("BROWSER_STATE_REFUSED")
+    if any((root / name).is_symlink() for name in OWNED):
+        raise ValueError("BROWSER_STATE_REFUSED")
+    for name in OWNED:
+        if (root / name).exists():
+            shutil.rmtree(root / name)
+    (root / "owner.json").unlink()
+    root.rmdir()
+
+
+def data_directory() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+
+
 def data_home() -> Path:
-    path = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    path = data_directory()
     if not path.is_absolute() or path.resolve() != path:
         raise ValueError("BROWSER_DATA_DIRECTORY_REFUSED")
     return path / "slopmeister"
