@@ -54,6 +54,7 @@ def delivered(launch: Launch, delivery: Delivery) -> None:
             + overrides
             + command._native_approvals(launch)
             + command.CODEX_ROOTS
+            + command.codex_shell(launch)
         )
         # The resuming shell may name another vault than the one this launch granted, and it
         # lacks the marker that gives the worker its secret route and its manager's prompt route.

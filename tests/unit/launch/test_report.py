@@ -174,7 +174,10 @@ def test_codex_resume_keeps_the_session_routes_and_accepted_settings(monkeypatch
     assert found["SLOPMEISTER_SESSION_WORKSPACE"] == str(launch.wt)
     assert found["TMPDIR"] == str(launch.wt / ".slopmeister-tmp")
     assert found["SLOPMEISTER_PROMPT_ROUTE"] == "run_aaaaaa01"
-    assert 'model_reasoning_effort="xhigh"' in shlex.split(resume)
+    args = shlex.split(resume)
+    assert 'model_reasoning_effort="xhigh"' in args
+    assert 'shell_environment_policy.set.SLOPMEISTER_SECRET_BROKER="1"' in args
+    assert f'shell_environment_policy.set.SLOPMEISTER_SESSION_WORKSPACE="{launch.wt}"' in args
 
 
 @pytest.mark.parametrize("manager", ["run_aaaaaa01", ""])
