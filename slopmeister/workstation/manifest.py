@@ -6,7 +6,9 @@ restriction files use the selective installers beside these whole-file entries.
 """
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from slopmeister import paths
 from slopmeister.paths import ROOT
@@ -36,6 +38,9 @@ VAULT_LABEL = "local.vault-commit"
 GLEAN_LABEL = "local.glean"
 # Starts the dependency update sessions every Monday morning, see docs/launcher.md.
 WEEKLY_LABEL = "local.weekly"
+# Per-host context metering and verified redispatch every 120s, see docs/host-meter.md.
+HOST_METER_LABEL = "local.host-meter"
+HOST_METER_UNIT = "slopmeister-host-meter"
 # On Linux the two Drive sync runs and the scheduled vault commit each have a timer.
 VAULT_SYNC, DOCUMENTS_SYNC, VAULT_SWEEP = "drive-sync-vault", "drive-sync-documents", "vault-commit"
 TIMERS = (VAULT_SYNC, DOCUMENTS_SYNC, VAULT_SWEEP)
@@ -62,6 +67,17 @@ class Entry:
     def expected(self, home: Path, root: Path = ROOT) -> bytes:
         """The source bytes, with $HOME substituted in a template the way launchd needs it."""
         data = (root / self.source).read_bytes()
+        if self.destination in METER_ENTRIES:
+            if self.template:
+                return data.replace(b"$HOME", escape(str(home)).encode()).replace(
+                    b"$CHECKOUT", escape(str(root)).encode()
+                )
+            # systemd parses specifiers and quoted C escapes even without a shell.
+            directory = str(root).replace("%", "%%").replace("$", "$$")
+            if not directory.isprintable():
+                raise ValueError("the timer needs a printable checkout path")
+            directory = directory.replace("\\", "\\\\").replace('"', '\\"')
+            return data.replace(b"%h/dev/slop-meister", directory.encode())
         return data.replace(b"$HOME", str(home).encode()) if self.template else data
 
     @property
@@ -80,6 +96,7 @@ def _unit(name: str, flag: str = "") -> Entry:
 
 
 BOTS = ".orca/bots"
+BOT_RECORD = "bot.json"
 BOT_SETTINGS = "dist/claude/bots/bot-settings.json.tmpl"
 
 
@@ -99,6 +116,7 @@ COMMON = (
     ),
     Entry("plots/home/claude/statusline-command.sh", ".claude/statusline-command.sh", EXEC),
     Entry("plots/home/claude/notes-after-compaction.sh", ".claude/notes-after-compaction.sh", EXEC),
+    Entry("plots/home/claude/bot-housekeeping-hook.sh", ".claude/bot-housekeeping-hook.sh", EXEC),
     Entry("plots/vault/bin/vaultgit", ".vault-git/bin/vaultgit", EXEC),
     Entry("plots/vault/bin/vault-lock.py", ".vault-git/bin/vault-lock.py", EXEC),
     Entry("plots/vault/bin/slopmeister-vault", ".vault-git/bin/slopmeister-vault", EXEC),
@@ -165,7 +183,7 @@ COMMON = (
     Entry("slopmeister/vault/runtime/obsidian.py", ".vault-git/lib/slopmeister_vault/obsidian.py"),
     Entry("slopmeister/vault/runtime/exclude", ".vault-git/lib/slopmeister_vault/exclude"),
     Entry("slopmeister/vault/runtime/exclude", f"{VAULT_REPOSITORY}/info/exclude"),
-    # The Orca bots. Orca writes a SOUL.md only when missing, see docs/orca.md#bots.
+    # The Orca bots. Orca creates each folder first, see docs/orca.md#bots.
     *(Entry(f"dist/orca/bots/{name}/SOUL.md", f"{BOTS}/{name}/SOUL.md") for name in BOT_NAMES),
     # A bot with read service actions has its own settings that allow them, docs/service-actions.md.
     *(Entry(_bot_settings(name), f"{BOTS}/{name}/.claude/settings.json") for name in BOT_NAMES),
@@ -173,6 +191,7 @@ COMMON = (
 # The Mac runs the vault job through launchd and an applet, and Google's client does its sync.
 SERVICES = {
     "darwin": (
+        _agent(HOST_METER_LABEL, RELOAD),
         _agent(VAULT_LABEL, RELOAD),
         _agent(CLAUDE_LABEL, RELOAD),
         Entry("plots/home/launchd/weekly.py", ".local/bin/slopmeister-weekly", EXEC),
@@ -189,8 +208,21 @@ SERVICES = {
         # A timer starts its service, so only the timer is enabled, after the service exists.
         *(_unit(f"{name}.service") for name in TIMERS),
         *(_unit(f"{name}.timer", RELOAD) for name in TIMERS),
+        _unit(f"{HOST_METER_UNIT}.service"),
+        _unit(f"{HOST_METER_UNIT}.timer", RELOAD),
     ),
 }
+
+
+METER_ENTRIES = {
+    f"Library/LaunchAgents/{HOST_METER_LABEL}.plist",
+    f".config/systemd/user/{HOST_METER_UNIT}.service",
+    f".config/systemd/user/{HOST_METER_UNIT}.timer",
+}
+
+
+def meter_configured(home: Path) -> bool:
+    return any(os.path.lexists(home / name) for name in METER_ENTRIES.intersection(names()))
 
 
 def entries() -> tuple[Entry, ...]:

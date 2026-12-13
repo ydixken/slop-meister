@@ -34,30 +34,35 @@ def _where(environment: str | None) -> tuple[tuple[str, ...], dict[str, str] | N
 def _listing(environment: str | None) -> dict:
     where, env = _where(environment)
     listing = terminal.orca("bot", "list", *where, env=env, checked=True) or {}
-    if not isinstance(listing, dict) or prompt_record.local_bots(listing) is None:
+    if not isinstance(listing, dict):
         raise SlopmeisterError("unreadable_reply")
     return listing
 
 
-def _bots(environment: str | None) -> list:
-    return _names(_listing(environment))
+def _matches(bot: dict, key: str) -> bool:
+    return key in (bot.get("name"), bot.get("id"))
 
 
-def _names(listing: dict) -> list:
-    names = [bot.get("name") for bot in prompt_record.local_bots(listing)]
-    # A row without its name may be the manager, so it leaves the manager's absence unknown.
-    if not all(isinstance(name, str) and name for name in names):
+def _listed(listing: dict, key: str) -> bool:
+    bots = prompt_record.local_bots(listing)
+    # A row missing either part of its identity could be the manager.
+    if bots is None or not all(
+        isinstance(bot.get(field), str) and bot[field] for bot in bots for field in ("name", "id")
+    ):
         raise SlopmeisterError("unreadable_reply")
-    return names
+    matches = sum(_matches(bot, key) for bot in bots)
+    if matches > 1:
+        raise SlopmeisterError("ambiguous bot address")
+    return matches == 1
 
 
-def _paired(listing: dict, name: str) -> list[str]:
-    """The paired Orca environments whose bot list entry in this host's list carries this name.
+def _paired(listing: dict, key: str) -> list[str]:
+    """The paired Orca environments whose bot list carries this name or ID.
     A server that is not a valid environment name is never taken as one."""
     servers = [
         bot["server"].get("on")
         for bot in listing.get("bots") or []
-        if isinstance(bot, dict) and bot.get("name") == name and isinstance(bot.get("server"), dict)
+        if isinstance(bot.get("server"), dict) and _matches(bot, key)
     ]
     return sorted({
         host for host in servers
@@ -68,17 +73,16 @@ def _paired(listing: dict, name: str) -> list[str]:
 
 def _bot(address: str, environment: str | None = None) -> str:
     """A bot manager must be one of that host's Orca bots, so a prompt never mails a stranger.
-    A bare name this host lacks takes the one paired host that lists it, so a bot can manage
+    A bare address this host lacks takes the one paired host that lists it, so a bot can manage
     the worker it launches on another host."""
     name = address.removeprefix("bot:")
     shown = f"{environment}:{address}" if environment else address
     try:
         listing = _listing(environment)
-        names = _names(listing)
+        if _listed(listing, name):
+            return address
     except SlopmeisterError as error:
         raise die(f"--managed-by {shown}: Orca did not list its bots: {error}") from None
-    if name in names:
-        return address
     if environment:
         raise die(f"--managed-by {shown}: no Orca bot named {name} on paired Orca '{environment}'")
     hosts = _paired(listing, name)
@@ -98,8 +102,10 @@ def live(route: str) -> bool:
     checks it. An Orca failure proves nothing, so the redispatch stops instead of launching
     without it."""
     found = prompt_record.ROUTE.fullmatch(route)
+    if found is None:
+        raise die(f"Orca did not show saved manager route {route}: invalid route")
     environment, address = found[1], found[2]
     try:
-        return address.removeprefix("bot:") in _bots(environment)
+        return _listed(_listing(environment), address.removeprefix("bot:"))
     except SlopmeisterError as error:
         raise die(f"Orca did not show saved manager route {route}: {error}; retry") from None

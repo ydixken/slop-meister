@@ -12,22 +12,31 @@ import tempfile
 
 from slopmeister.claims import github
 from slopmeister.install.check import CheckContext, check
+from slopmeister.launch.model import delivered
 from slopmeister.threads import occupants
 
 RECEIPT = "slopmeister-config/issue.json"
 
 
-def eligible(plot: str, workspace: Path | None = None) -> bool:
+def _eligible_with(
+    plot: str, workspace: Path | None, receipt: Path | None, state: dict | None
+) -> bool:
     target = github.declaration(plot)
     permissions = target.get("repository", {})
     if workspace and workspace.is_dir():
-        path = receipt_path(workspace)
-        if path.with_name("state.json").exists():
+        path = receipt_path(workspace) if receipt is None else receipt
+        if state is not None:
+            permissions = state
+        elif path.with_name("state.json").exists():
             permissions = read(path.with_name("state.json"))
         if path.exists() and read(path).get("tasks") != target["tasks"]:
             raise ValueError("saved issue task source disagrees with this plot")
     allowed = all(permissions.get(key) == "allow" for key in ("commit", "shipping"))
     return target["tasks"] == "github" and allowed
+
+
+def eligible(plot: str, workspace: Path | None = None) -> bool:
+    return _eligible_with(plot, workspace, None, None)
 
 
 def safe_path(path: Path | str) -> Path:
@@ -61,25 +70,38 @@ def save(path: Path | str, value: dict, exclusive: bool = False) -> None:
             os.unlink(temporary)
 
 
-def receipt_path(workspace: Path | str) -> Path:
+def _workspace_git(workspace: Path | str) -> tuple[Path, Path, Path]:
     root = Path(workspace).resolve()
-    if Path(github.git(root, "rev-parse", "--show-toplevel")).resolve() != root:
+    top, git_dir, common = github.git(
+        root,
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--absolute-git-dir",
+        "--git-common-dir",
+    ).splitlines()
+    resolved_top = Path(top).resolve()
+    if resolved_top != root:
         raise ValueError("issue workspace must be a worktree root")
-    git_dir = github.git(root, "rev-parse", "--absolute-git-dir")
-    return Path(git_dir) / RECEIPT
+    return resolved_top, Path(git_dir) / RECEIPT, Path(common)
+
+
+def receipt_path(workspace: Path | str) -> Path:
+    return _workspace_git(workspace)[1]
 
 
 def workspace_record(
-    workspace: Path, plot: str | None = None, unassociated: bool = False
+    workspace: Path, plot: str | None = None, unassociated: bool = False, *, verify: bool = True
 ) -> tuple[github.Repository, Path, dict | None]:
-    path = receipt_path(workspace)
+    top, path, common = _workspace_git(workspace)
     state = read(path.with_name("state.json"))
     selected = plot or state["plot"]
-    with redirect_stdout(io.StringIO()):
-        check(CheckContext(workspace.resolve(), selected, state["commit"], state["grants"]))
-    if not eligible(selected, workspace):
+    if verify:
+        with redirect_stdout(io.StringIO()):
+            check(CheckContext(top, selected, state["commit"], state["grants"]))
+    if not _eligible_with(selected, workspace, path, state):
         raise ValueError("existing shipping permission does not allow issue management")
-    ctx = github.context(workspace, selected)
+    ctx = github.context_from(top, common, selected)
     if state["ship_target"]["remote"] != ctx.remote:
         raise ValueError("saved issue repository destination changed")
     if unassociated and not path.exists():
@@ -185,7 +207,7 @@ def _scan_row(row: dict, context: ScanContext, scan: Scan) -> None:
         scan.native = (
             row.get("sessionId") == proof["session"] and row.get("cwd") == saved["workspace"]
         )
-    scan.delivered |= bool(user and scan.native and _content(body) == expected)
+    scan.delivered |= bool(user and scan.native and delivered(_content(body), expected))
 
 
 def _scan_evidence(saved: dict, expected: str) -> Scan:

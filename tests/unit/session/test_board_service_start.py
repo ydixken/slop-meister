@@ -1,7 +1,10 @@
 """The service starts only with two sockets, and a question reaches the board as UTF-8."""
 
+import base64
 import io
 import json
+import socket
+import struct
 import sys
 from types import SimpleNamespace
 
@@ -10,12 +13,44 @@ import pytest
 from slopmeister.session import board
 from slopmeister.session.decision_board import cli
 from slopmeister.session.decision_board import service as board_service
-from tests.support.board import QUESTION, RUN
+from slopmeister.session.decision_board import store as board_store
+from tests.support.board import QUESTION, RUN, png, settings
 from tests.unit.session import test_board_client as client
 from tests.unit.session.test_board_client import LISTED
 
 # The same Mac with the pinned alias and Grove settings as the client tests.
 mac = client.mac
+
+
+@pytest.mark.parametrize(
+    ("option", "credentials", "expected"),
+    [
+        (17, struct.pack("3i", 1, 100, 0), True),
+        (17, struct.pack("3i", 1, 101, 0), False),
+        (None, b"", False),
+        (17, b"", False),
+        (17, OSError("no peer credentials"), False),
+    ],
+    ids=["own-uid", "other-uid", "no-option", "short-frame", "socket-error"],
+)
+def test_peer_server_requires_valid_credentials_for_its_uid(
+    monkeypatch, option, credentials, expected
+):
+    """A missing or unreadable kernel credential must refuse the request."""
+    monkeypatch.setattr(socket, "SO_PEERCRED", option, raising=False)
+
+    def getsockopt(_request, level, name, size):
+        assert option is not None
+        assert (level, name, size) == (socket.SOL_SOCKET, option, struct.calcsize("3i"))
+        if isinstance(credentials, OSError):
+            raise credentials
+        return credentials
+
+    monkeypatch.setattr(socket.socket, "getsockopt", getsockopt)
+    server = board_service.PeerServer.__new__(board_service.PeerServer)
+    server.uid = 100
+    with socket.socket() as request:
+        assert server.verify_request(request, None) is expected
 
 
 def test_one_socket_for_the_page_and_the_agent_never_starts(tmp_path, monkeypatch, capsys):
@@ -47,3 +82,25 @@ def test_question_in_another_script_reaches_the_remote_board_as_utf8(mac, monkey
     assert board.main(["post", "--run", RUN]) == 0
     capsys.readouterr()
     assert "決".encode() in sent[-1] and len(sent[-1]) < board_service.MAX_REQUEST
+
+
+def _line(request):
+    return json.dumps(request, ensure_ascii=False).encode() + b"\n"
+
+
+def test_only_screenshots_may_take_a_request_past_the_text_limit(tmp_path):
+    """Four 1 MiB screenshots fit one post, and the text of any request keeps its 16 KiB bound."""
+    config = settings(tmp_path)
+    shots = [base64.b64encode(png(shade, total=1024 * 1024)).decode() for shade in range(4)]
+    post = {"op": "post", "run": RUN, "question": QUESTION | {"images": shots}}
+    assert len(_line(post)) > 5 * 1024 * 1024
+    assert set(board_service.reply_to(config, _line(post))) == {"number", "url"}
+    padded = {"op": "list", "run": RUN, "pad": "x" * board_service.MAX_REQUEST}
+    # Each field stays inside its own limit, so only the request bound refuses this text.
+    text = {"context": "決" * 4000, "recommendation": "決" * 1000, "options": ["決" * 300] * 6}
+    long_text = {**post, "question": QUESTION | text | {"images": shots[:1]}}
+    for request in (padded, long_text):
+        with pytest.raises(board_store.Refused, match="oversized"):
+            board_service.reply_to(config, _line(request))
+    with pytest.raises(board_store.Refused, match="oversized"):
+        board_service.reply_to(config, b"x" * (board_service.MAX_POST + 1) + b"\n")

@@ -26,7 +26,17 @@ JSON_NAMES = (CLAUDE_LIVE, AGY_LIVE)
 AGY_OFF_DEFAULTS = ("enableTerminalSandbox", "useG1Credits")
 # Exact agy denies an earlier render shipped and a later one dropped. The install only adds rules,
 # so it removes these texts by name and keeps every other deny. Add a text when a render drops one.
-RETIRED_AGY_DENIES = frozenset(("command(gh api --method GET)", "command(gh api -X GET)"))
+RETIRED_AGY_DENIES = frozenset(
+    (
+        "command(gh api --method GET)",
+        "command(gh api -X GET)",
+        "command(glab api)",
+        "command(glab api --method GET)",
+        "command(glab api -X GET)",
+        "command(op desktop)",
+        "command(apply_patch)",
+    )
+)
 # SHA-256 of every classifier text an earlier render or home template shipped. A home install drops
 # these exact texts and keeps the operator's own rules. Add the old text's hash when one changes.
 RETIRED_SOFT_RULES = frozenset(
@@ -116,6 +126,15 @@ def _claude(original: bytes | None, root: Path) -> bytes:
             # Keep the operator's own deny rules, install cannot tell them from retired ones.
             value = [*previous, *(rule for rule in value if rule not in previous)]
         else:
+            # A full opt-in omits the built-ins at home. Keep an existing marker until the
+            # user explicitly removes it, and repair an incomplete opt-in like any other drift.
+            if (
+                key == "soft_deny"
+                and settings["permissions"].get("defaultMode") == "bypassPermissions"
+                and settings.get("skipDangerousModePermissionPrompt") is True
+                and previous
+            ):
+                value = [rule for rule in value if rule != "$defaults"]
             value = _classifier_rules(previous, value)
         current[key] = value
     return (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode()

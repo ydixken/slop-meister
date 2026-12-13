@@ -1,18 +1,20 @@
 # Install the chosen home entries
 
+The [host meter](host-meter.md) is optional. Only its named install enables or updates it. `--all` leaves it alone, including after removal.
+
 [All documentation](README.md) · [Global agent configuration](architecture.md#global-agent-configuration)
 
 The workstation procedure follows this page at its home install step.
 
 Run `task home:diff`. Read the current entry names in `slopmeister/workstation/manifest.py`. Prepare `task home:install -- <entry>...` with the common runtime entries and the chosen platform entries. Use explicit names so declined integrations stay off. Do not use the no-argument form or `--all` during selective onboarding. The installer backs up replacements.
 
-Install the common entries together so the Codex hooks have their command and Python modules. If you select the hooks separately, include each runtime entry the installer reports as missing. The common install includes agent instructions, hooks, the Codex context setting, vault runtime, masked `op` runtime and the [Orca bot](orca.md#bots) homes, which stay unused without Orca bots.
+Install the common entries together so the Codex hooks have their command and Python modules. If you select the hooks separately, include each runtime entry the installer reports as missing. The common install includes agent instructions, hooks, the Codex context setting, vault runtime, masked `op` runtime and the [Orca bot](orca.md#bots) homes, which wait for Orca to create each bot. Repeat the selected install after creation. [Save bot edits](../src/skills/workstation/plots-and-bots.md#save-a-change-in-a-bot) before upgrading.
 
 ```bash
 task home:install -- \
   .claude/CLAUDE.md .codex/AGENTS.md .gemini/AGENTS.md .codex/config.toml \
   .claude/skill-tracker-hook.sh .claude/skill-tracker-tool-hook.sh \
-  .claude/statusline-command.sh .claude/notes-after-compaction.sh \
+  .claude/statusline-command.sh .claude/notes-after-compaction.sh .claude/bot-housekeeping-hook.sh \
   .vault-git/bin/vaultgit .vault-git/bin/vault-lock.py \
   .vault-git/bin/slopmeister-vault .local/bin/slopmeister-vault \
   .local/bin/op .local/bin/slopmeister-prompt .codex/hooks.json \

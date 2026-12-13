@@ -24,7 +24,7 @@ def states(tmp_path):
 def test_start_opens_the_profile_chrome_and_an_own_tab_in_it(chrome, profiles, tmp_path):
     done = runtime.start(URL, "test")
     assert commands(chrome.calls) == [
-        "list", "open", "attach", "tab-new", "tab-list", "resize", "tab-list"
+        "list", "open", "attach", "tab-select", "tab-list"
     ]  # fmt: skip
     keeper, options = chrome.calls[1]
     assert keeper == [
@@ -33,8 +33,8 @@ def test_start_opens_the_profile_chrome_and_an_own_tab_in_it(chrome, profiles, t
     ]  # fmt: skip
     assert options["cwd"] == state.RUNTIME / "test/keeper"
     assert chrome.calls[2][0] == ["attach", runtime.KEEPER, "--session=" + runtime.SESSION]
-    assert chrome.calls[3][0] == ["-s=" + runtime.SESSION, "tab-new", URL]
-    assert chrome.helper[0] == {"action": "own", "index": 1}
+    assert chrome.calls[3][0] == ["-s=" + runtime.SESSION, "tab-select", "1"]
+    assert chrome.helper[0] == {"action": "open", "url": URL, "viewport": runtime.VIEWPORT}
     saved = json.loads((Path(done["state"]) / "owner.json").read_text())
     assert saved["own"] == "T1" and saved["profile"] == "test" and "tab_unproven" not in saved
     assert saved["worktree"] == str(tmp_path.resolve())
@@ -92,26 +92,13 @@ def test_a_failed_attach_removes_the_snapshots_and_closes_the_state(chrome, monk
     assert states(tmp_path) == [] and not chrome.keeper
 
 
-def test_an_unreachable_address_names_chromes_network_error(chrome):
-    chrome.replies["tab-new"] = (
-        1,
-        "### Error\nnet::ERR_NAME_NOT_RESOLVED at https://a.invalid/?login_hint=x\nCall log:\n",
-    )
-    with pytest.raises(ValueError) as refusal:
-        runtime.start(URL, "test")
-    assert str(refusal.value) == (
-        "BROWSER_START_FAILED: net::ERR_NAME_NOT_RESOLVED at https://a.invalid/?hidden; "
-        "the state is closed"
-    )
-
-
 def test_a_failed_start_that_cannot_close_keeps_what_close_needs_and_no_snapshot(
     chrome, monkeypatch, tmp_path
 ):
     snapshots_after_every_run(chrome, monkeypatch)
-    chrome.replies["tab-new"] = (1, "### Error\nError: Target page closed\n")
+    chrome.answers["open"] = ValueError("BROWSER_OPERATION_FAILED")
     chrome.replies["detach"] = (1, "")
-    with pytest.raises(ValueError, match="BROWSER_START_FAILED: .*retain state") as refusal:
+    with pytest.raises(ValueError, match="BROWSER_OPERATION_FAILED; retain state") as refusal:
         runtime.start(URL, "test")
     root = Path(str(refusal.value).split("retain state ")[1].split()[0])
     assert not (root / runtime.SNAPSHOTS).exists()
@@ -153,13 +140,22 @@ def test_a_new_profile_is_seeded_only_under_the_profile_lock(chrome, monkeypatch
     assert held == [True], "two first starts would copy into one profile at once"
 
 
-def test_a_failed_start_leaves_a_peers_chrome_open(chrome):
+@pytest.mark.parametrize(
+    ("answer", "end"),
+    [({"closed": "net::ERR_FAILED"}, "state is closed"), (ValueError("lost"), "retain state")],
+)
+def test_a_failed_start_beside_a_peer_keeps_its_state_only_for_an_unproven_tab(
+    chrome, tmp_path, answer, end
+):
     chrome.keeper = True
     chrome.attached.add(PEER)
-    chrome.replies["tab-new"] = (1, "### Error\nError: Target page closed\n")
-    with pytest.raises(ValueError, match="state is closed"):
+    chrome.answers["open"] = answer
+    with pytest.raises(ValueError, match=end):
         runtime.start(URL, "test")
     assert chrome.keeper and chrome.attached == {PEER} and chrome.units == []
+    kept = states(tmp_path)
+    assert len(kept) == (end == "retain state")
+    assert all("tabs_left" in runtime.close(root) for root in kept)
 
 
 def test_start_does_not_report_ready_on_a_blank_tab(chrome, tmp_path):
@@ -220,6 +216,13 @@ def test_unconfirmed_close_retains_the_state(chrome, failing):
     assert runtime.metadata(root)["profile"] == "test"
 
 
+def test_an_unlisted_keeper_is_closed_rather_than_taken_for_gone(chrome, root, monkeypatch):
+    chrome.keeper = True
+    monkeypatch.setattr(runtime, "keeper_open", lambda _runtime: None)
+    assert runtime.close(root) == {"result": "BROWSER_CLOSED"}
+    assert not chrome.keeper
+
+
 @pytest.mark.parametrize(
     ("platform", "monitors", "expected"),
     [
@@ -276,7 +279,7 @@ def test_private_display_runs_the_profile_chrome_in_an_owner_only_x_display_with
     ]  # fmt: skip
     assert "--property=RuntimeMaxSec=1800" in unit
     assert unit[unit.index("/usr/bin/env") : unit.index("/bin/sh")] == [
-        "/usr/bin/env", "-u", "WAYLAND_DISPLAY", "/usr/bin/xvfb-run", "-a",
+        "/usr/bin/env", "-u", "WAYLAND_DISPLAY", "/usr/bin/xvfb-run", "-a", "-e", "/dev/stderr",
         "-f", str(folder / "xauth"), "-s", "-screen 0 1920x1080x24 -nolisten tcp",
     ]  # fmt: skip
     assert folder.stat().st_mode & 0o777 == 0o700
@@ -318,3 +321,22 @@ def test_the_display_stops_even_when_chrome_does_not_close(screen):
     with pytest.raises(ValueError, match="the profile's Chrome did not close"):
         runtime.close(root)
     assert [argv[2] for argv, _ in screen.units[1:]] == ["stop", "is-active"]
+
+
+def test_chrome_launch_failure_extracts_chrome_error_and_hides_tabs_and_queries(chrome):
+    chrome.replies["open"] = (
+        1,
+        "### Open tabs\n- 0: [Other](https://other.example/secret)\n"
+        "Daemon pid=12: Daemon process exited with code 1\n"
+        "[TargetClosedError2: Target page, context or browser has been closed\n"
+        "  - [pid=12][err] [12:12:01/01:ERROR:ozone_x11.cc:259] "
+        "Missing X server or $DISPLAY (https://a.example/in?token=s1)\n",
+    )
+    with pytest.raises(ValueError) as refusal:
+        runtime.start(URL, "test")
+    msg = str(refusal.value)
+    assert "Missing X server or $DISPLAY (https://a.example/in?hidden)" in msg
+    assert "Other" not in msg and "token=s1" not in msg
+    chrome.replies["open"] = (1, "[TargetClosedError2: Target page closed\n")
+    with pytest.raises(ValueError, match="TargetClosedError2: Target page closed; the state"):
+        runtime.start(URL, "test")

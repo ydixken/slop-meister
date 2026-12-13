@@ -1,5 +1,35 @@
 # Releases
 
+## Upgrading to 0.15.0
+
+This release fixes the restricted Claude review limitation in 0.14.0. The reviewer now gets the deny rules and classifier guidance from the checkout that runs the review. It keeps Claude’s built-in rules and skips home hooks. Full permission remains off by default.
+
+Workers report browser startup errors, check for listeners that exited and keep track of work across compactions. [Automatic worker recovery](https://github.com/Ellebam/slop-meister/blob/v0.15.0/docs/host-meter.md) is optional. Only a named install enables or updates it. A full install leaves it off or on as you set it.
+
+Review results keep file locations and limit repeated rounds. Board questions can carry up to four screenshots for compatible clients. Use `groom` for a whole-vault audit. Jira and Confluence permission checks now use the read entries. Writes still require approval.
+
+Pull the release, run `task tools`, inspect `task home:diff` and [reinstall your chosen entries](https://github.com/Ellebam/slop-meister/blob/v0.15.0/docs/home-install.md). Start fresh sessions.
+
+## Upgrading to 0.14.0
+
+Onboarding sets up plots before bots, handles either order and flags missing jobs (#17). Installs preserve added bot instructions and custom Orca themes.
+
+One optional answer gives Claude chats, bots and selected worker plots full permission (#18). It removes Claude’s built-in soft refusals. [Permissions and undo](https://github.com/Ellebam/slop-meister/blob/v0.14.0/docs/permissions.md) explain what still refuses.
+
+The doctor reports linked data folders and profile repairs (#16). Browser starts keep separate tabs. Bots launch workers and watch saved rosters without shell expansion. Launches correct incompatible models. Workers can release claims and remove their inbox. Tests isolate accounts and handle slow starts. See [Codex hook warnings](https://github.com/Ellebam/slop-meister/blob/v0.14.0/docs/codex-plugin-hooks.md).
+
+**Known limits.** Restricted Claude review keeps built-ins but ignores home denies. The marked `op` wrapper still refused value reads in tests. Theme tests used a simulated Mac.
+
+To update, pull, run `task tools`, review `task home:diff`, [reinstall](https://github.com/Ellebam/slop-meister/blob/v0.14.0/docs/home-install.md) and start fresh sessions. Full permission defaults to off.
+
+## Upgrading to 0.13.0
+
+Onboarding now opens the first agent browser, so agents can use a browser before a task needs one. The [workstation skill](https://github.com/Ellebam/slop-meister/blob/v0.13.0/src/skills/workstation/SKILL.md#first-agent-browser) links the [browser step](https://github.com/Ellebam/slop-meister/blob/v0.13.0/docs/agent-hosts.md#open-the-first-agent-browser). It opens and closes one page in a separate Chrome profile and signs in to nothing.
+
+The doctor's result `page-tool` is now `agent-browser`. It covers Google Chrome, the page tool and an agent profile. It stays `ok` while nobody set up the page tool or a profile. Once one of them exists, each missing part is a `problem` with its fix.
+
+Run `task home:diff`, then the common install command of the [home install guide](https://github.com/Ellebam/slop-meister/blob/v0.13.0/docs/home-install.md), and run `bin/slopmeister workstation doctor`. Follow the browser step unless `agent-browser` says that a profile is ready.
+
 ## Upgrading to 0.12.0
 
 This release adds Ikarus, a live page of your agent sessions, and moves the answering of remote board questions into it. It also adds a local decision board that needs no other machine.
@@ -34,33 +64,9 @@ Run `task home:diff`, then the common install command of the [home install guide
 
 Tests cover the agy launch refusals and its guard, the rendered bot homes, the council members and the branch range check. The bot mail route between two machines was checked. A real agy worker and a real Orca bot on a clean machine were not checked. `task test:live`, the smoke with two real sessions, passed for this release.
 
-## Upgrading to 0.10.0
-
-This release brings the core up to date and adds optional [Orca bots](https://github.com/Ellebam/slop-meister/blob/v0.10.0/docs/orca.md#bots). A dispatcher bot takes your orders for all agent work, and a manager bot runs the worker waves of a group of plots. Copy the templates in [examples/bots](https://github.com/Ellebam/slop-meister/blob/v0.10.0/examples/bots/dispatcher.md) into Orca's bot settings, and name the machine that runs them in the `bots` group of the [hosts file](https://github.com/Ellebam/slop-meister/blob/v0.10.0/docs/agent-hosts.md#the-hosts-file). The settings example matches the denies of `dist/claude/settings.json`, so add any further denies of your own. Workers accept a relay only from their own manager or from the fixed name `bot:Dispatcher`. The session manager role is removed. `--manager` no longer exists, and `--managed-by` takes an Orca bot as `bot:<name>`.
-
-Sessions, and now the Codex diff check, ask first. A plot opts in to bypass mode with `target.unattended = true`, as [plot shape](https://github.com/Ellebam/slop-meister/blob/v0.10.0/docs/plot-shape.md) describes. Its sessions, except the standing dispatcher, proof sessions and weekly housekeeping, also get the standing Night mode grant, unless the plot declares `night_mode = "off"`. The launcher refuses a tool argument that chooses the permission mode, and a redispatch refuses a workspace whose unattended mode or standing grant now differs from its launch. The deny list now holds only the three secret classes and workflow denies such as `AskUserQuestion`. A production deploy, a delete, a security setting and terminal input reach the selected reviewer in an ask-first session, see [permissions](https://github.com/Ellebam/slop-meister/blob/v0.10.0/docs/permissions.md). `src/permissions.toml` is now the one source of command rules. The separate GitHub and native rule files are removed, so move your own edits of them into it. The operator's Home Assistant tap approves every service write in both modes, and Codex no longer sets its own approval for service actions.
-
-Workspace removal no longer refuses untracked or ignored files. Uncommitted tracked changes still need `--force`, also when Git's assume-unchanged or skip-worktree flag hides them, and so does staged submodule work or a submodule commit or stash that no remote branch holds. Removal refuses a nested repository that names its own Git filter command, and the workspace itself only without `--force`. `spine-timing` links tickets only for the GitHub owner that `SLOPMEISTER_GITHUB_OWNER` names. The plot key `target.bloom` is removed, and a plot that declares it no longer loads. Bloom now publishes the pages of every plot on a machine with Grove settings, so run plots that must keep their pages local on a machine without them.
-
-The `ship` skill is now called `deliver`, so call `/deliver` or `$deliver` where you called `ship`. Run `task home:diff`, then the common install command of the [home install guide](https://github.com/Ellebam/slop-meister/blob/v0.10.0/docs/home-install.md) with the optional entries your setup already uses added. Do not reuse the 0.9.0 entry list, because it names a retired vault module and lacks the new Claude wait hook module. Without entry names it also installs the optional jobs. Start fresh workers for the changed fixed instructions. The install keeps every existing Claude deny rule, so remove the retired Git staging and commit denies from `~/.claude/settings.json` yourself.
-
-OpenCode users of 0.9.0 move the provider key out of `~/.zshenv`, because every Orca pane runs the startup files and passes their exports to every agent. Delete the export there, put the key's 1Password reference in `~/.config/slopmeister/opencode.env` as [OpenCode](https://github.com/Ellebam/slop-meister/blob/v0.10.0/docs/opencode.md) shows, then open fresh panes so none keeps the old value.
-
-Tests cover both launch modes, the bot mail route, the stall notices and the bot settings example. Real Claude and Codex sessions on the new instructions and a real Orca bot were not checked on a clean machine. `task test:live`, the smoke with two real sessions, was not run.
-
-## Upgrading to 0.9.0
-
-The vault is now optional. Without `SLOPMEISTER_VAULT` and with nothing at `~/.slopmeister/vault`, a launch and the dispatcher start without a vault grant, and sessions work from their repository. The doctor reports `vault` as ok with no vault set up, unless vault history is set up or `--vault` names a folder. A `SLOPMEISTER_VAULT` that names a missing folder, or a link at the default place that points nowhere, still stops the launch with "vault not found".
-
-Worker sessions now search only their own field, `knowledge/` and `_system/`, without retros, and read a note over 8 KB by section. The dispatcher, the weekly measurement and Slopmeister plot sessions still search the whole vault. Create `knowledge/` in your own vault, as in the [example vault](https://github.com/Ellebam/slop-meister/blob/v0.9.0/examples/vault/knowledge/_INDEX.md), and move reference that serves several fields there. The search fails while that folder is missing.
-
-Run `task home:install -- .claude/CLAUDE.md .codex/AGENTS.md`, which writes the normal home locations. In a relocated `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, link the rules file to the installed copy. Start fresh workers.
-
-Tests cover launches with and without a vault. `task test:live`, the smoke with two real sessions, was not run.
-
 ## Older releases
 
-The upgrade notes for 0.8.0, 0.7.0 and earlier are in [docs/releases.md at v0.8.0](https://github.com/Ellebam/slop-meister/blob/v0.8.0/docs/releases.md).
+Find 0.10.0 and earlier in [the previous release notes](https://github.com/Ellebam/slop-meister/blob/v0.14.0/docs/releases.md#upgrading-to-0100).
 
 ## Publishing
 

@@ -54,6 +54,8 @@ def _change(item: state.Item, home: Path) -> str:
         else:
             lines = difflib.unified_diff(current, expected, f"~/{item.name}", item.entry.source)
             body = "".join(lines).rstrip("\n") or "  differs: the execute bit is missing"
+        if item.status == state.UNSAVED:
+            body = f"  {item.status}, install keeps it, see {install.SAVE_TEXT}\n" + body
         output = f"--- {item.name} ---\n" + body
     else:
         output = f"--- {item.name} ---\n  (new file)"
@@ -62,6 +64,8 @@ def _change(item: state.Item, home: Path) -> str:
 
 def _diff(home: Path) -> int:
     """Show what install would change against the live files, write nothing."""
+    for name in state.without_job(home):
+        print(f"  no job file: {name} holds its own text, see {install.SAVE_TEXT}")
     pending = state.pending(home)
     for item in state.items(home):
         print(state.skipped(item) or _change(item, home))
@@ -74,7 +78,7 @@ def _install(home: Path, names: list[str], everything: bool) -> int:
         print("name the entries to install, or pass --all:")
         print("\n".join(f"  {item.status}: {item.name}" for item in state.pending(home)))
         return EXIT_USAGE
-    chosen = set(manifest.names()) if everything else install.select(names)
+    chosen = set(manifest.names()) - manifest.METER_ENTRIES if everything else install.select(names)
     install.install(home, chosen)
     return 0
 

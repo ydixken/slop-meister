@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -126,18 +127,32 @@ def _skill_source(tool: ToolPayload, name: str, varied: set[str]) -> Path:
     return source / "skills" / name
 
 
+def _scan_skill_dir(
+    directory: Path, prefix: str, files: dict, stack: list[tuple[Path, str]]
+) -> None:
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            path = Path(entry.path)
+            mode = entry.stat(follow_symlinks=False).st_mode
+            if stat.S_ISLNK(mode):
+                refuse("symlinked configuration path: " + str(path))
+            relative = f"{prefix}/{entry.name}"
+            if stat.S_ISDIR(mode):
+                stack.append((path, relative))
+                continue
+            if not stat.S_ISREG(mode):
+                refuse("unsafe skill payload: " + str(path))
+            files[relative] = (path.read_bytes(), stat.S_IMODE(mode))
+
+
 def _add_skill(files: dict, source: Path, destination: str) -> None:
     safe_path(source)
     if not (source / "SKILL.md").is_file():
         refuse("rendered skill entrypoint is missing: " + str(source))
-    for path in source.rglob("*"):
-        safe_path(path)
-        if path.is_dir():
-            continue
-        if not path.is_file():
-            refuse("unsafe skill payload: " + str(path))
-        relative = destination + "/" + path.relative_to(source).as_posix()
-        files[relative] = (path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
+    stack = [(source, destination)]
+    while stack:
+        directory, prefix = stack.pop()
+        _scan_skill_dir(directory, prefix, files, stack)
 
 
 def _tool_payload(tool: ToolPayload) -> None:
@@ -189,6 +204,7 @@ def add_native_payload(context: InstallContext) -> None:
     permissions["allow"].extend("Edit(/" + path + "/**)" for path in editable)
     permissions.setdefault("additionalDirectories", []).extend([*context.grants, *writable])
     hooks = settings.pop("hooks", {})
+    assert context.state_dir is not None
     root = context.state_dir / session_snapshot.DIRECTORY
     session_snapshot.bake(context.files, root, companion=bool(context.request.session))
     _add_settings(context, (permissions, hooks, writable))
@@ -289,6 +305,11 @@ def _add_settings(context: InstallContext, values: tuple[dict, dict, list[str]])
     # Ask rules show a menu even in bypass mode, so only an unattended plot drops them.
     if context.state["unattended"]:
         without_menus(permissions)
+        # Claude combines the home and launch lists. Ask-first launches supply their own
+        # marker even when the user opted out of the built-ins at home.
+        mode = context.settings.get("autoMode", {})
+        if "soft_deny" in mode:
+            mode["soft_deny"] = [rule for rule in mode["soft_deny"] if rule != "$defaults"]
     access = {"permissions": permissions, "hooks": hooks, "sandbox": {"enabled": False}}
     if "autoMode" in context.settings:
         access["autoMode"] = context.settings.pop("autoMode")

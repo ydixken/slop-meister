@@ -29,7 +29,7 @@ NAME = STORE["darwin"]
 SOURCE = "plots/home/orca/settings.json"
 # Written by a running Orca at mode 0600. It holds the local token its own CLI uses.
 RUNTIME = "Library/Application Support/orca/orca-runtime.json"
-# Orca's runtime accepts only these managed keys, the others stay a read-only check.
+# Orca's runtime accepts only these managed keys, the user sets the others by hand.
 ROUTED = ("terminalQuickCommands", "agentStatusHooksEnabled", "agentDefaultArgs")
 MAX_FRAME = 1024 * 1024
 DEADLINE = 30.0
@@ -98,8 +98,20 @@ def status(home: Path, root: Path = ROOT) -> str:
     )
 
 
+def by_hand(home: Path) -> list[str]:
+    """One line per differing key no outside route can set, with the managed value, never Orca's."""
+    settings, wanted = _settings(home), _wanted()
+    if settings is None:
+        return []
+    return [
+        f"  set by hand in Orca's Settings: {key} = {json.dumps(wanted[key])}"
+        for key in _differs(settings, wanted)
+        if key not in ROUTED
+    ]
+
+
 def change(home: Path) -> str:
-    return f"  {status(home)}: {NAME} managed Orca settings"
+    return "\n".join([f"  {status(home)}: {NAME} managed Orca settings", *by_hand(home)])
 
 
 def _trusted(endpoint: Path) -> bool:
@@ -139,18 +151,23 @@ def _runtime(home: Path) -> tuple[str, str, str]:
             for t in meta["transports"]
             if isinstance(t, dict) and t.get("kind") == "unix"
         ]
-        found = (unix[0] if unix else None, meta["authToken"], meta["runtimeId"])
+        endpoint = unix[0] if unix else None
+        token, runtime_id = meta["authToken"], meta["runtimeId"]
+        if (
+            isinstance(endpoint, str)
+            and endpoint
+            and isinstance(token, str)
+            and token
+            and isinstance(runtime_id, str)
+            and runtime_id
+            and _trusted(Path(endpoint))
+        ):
+            return endpoint, token, runtime_id
     except OSError, ValueError, TypeError, KeyError:
-        found = None
-    if (
-        found is None
-        or not all(isinstance(v, str) and v for v in found)
-        or not _trusted(Path(found[0]))
-    ):
-        raise SlopmeisterError(
-            f"Orca is not running, or its runtime file is not private to you, {RUNTIME_GUIDE}"
-        )
-    return found
+        pass
+    raise SlopmeisterError(
+        f"Orca is not running, or its runtime file is not private to you, {RUNTIME_GUIDE}"
+    )
 
 
 def _printable(text: object, token: str) -> str:
@@ -191,7 +208,9 @@ def _call(runtime: tuple[str, str, str], method: str, params: dict | None = None
     if not isinstance(reply, dict) or reply.get("id") != request["id"]:
         raise SlopmeisterError(f"Orca runtime call {method} got a reply to another request")
     if reply.get("ok") is not True:
-        error = reply.get("error") if isinstance(reply.get("error"), dict) else {}
+        error = reply.get("error")
+        if not isinstance(error, dict):
+            error = {}
         code, message = (_printable(error.get(key), token) for key in ("code", "message"))
         reason = f"{code} {message}".strip()
         raise SlopmeisterError(f"Orca refused {method}: {reason or 'no reason given'}")
@@ -234,19 +253,16 @@ def _apply(runtime: tuple[str, str, str], wanted: dict, live: dict) -> None:
 
 
 def validate(home: Path) -> None:
-    """Refuse before any write when a key without a route differs or Orca is unreachable."""
-    settings = _settings(home)
-    if settings is None:
+    """Refuse before any write when Orca's profile is unreadable or Orca does not answer."""
+    if _settings(home) is None:
         raise SlopmeisterError(
             f"Orca's profile settings are missing or unreadable, {RUNTIME_GUIDE}"
         )
-    unrouted = [key for key in _differs(settings, _wanted()) if key not in ROUTED]
-    if unrouted:
-        raise SlopmeisterError(
-            f"Orca accepts no outside change of {', '.join(unrouted)}, set it by hand in Orca's "
-            f"Settings to the value in {SOURCE}, see docs/orca.md; nothing written"
-        )
-    _runtime(home)
+    runtime = _runtime(home)
+    try:
+        _live(runtime)  # A crashed Orca leaves its runtime file and socket behind.
+    except SlopmeisterError as error:
+        raise SlopmeisterError(f"{error}, {RUNTIME_GUIDE}") from None
 
 
 def _backup(backups: Path, settings: dict) -> Path:
@@ -263,8 +279,8 @@ def _backup(backups: Path, settings: dict) -> Path:
     return saved
 
 
-def install(home: Path, backups: Path) -> None:
-    """Send each differing managed setting to the running Orca, after a backup of its settings."""
+def install(home: Path, backups: Path) -> bool:
+    """Send each differing routed setting to the running Orca after a backup, False when none."""
     prior = _settings(home)
     if prior is None:
         raise SlopmeisterError(
@@ -274,7 +290,7 @@ def install(home: Path, backups: Path) -> None:
     wanted = {key: value for key, value in _wanted().items() if key in ROUTED}
     live = _live(runtime)
     if not _differs(live, wanted):
-        return
+        return False
     # Orca's runtime can hold newer values than its store, so the backup keeps what it serves.
     saved = _backup(backups, {**prior, **live})
     try:
@@ -283,6 +299,7 @@ def install(home: Path, backups: Path) -> None:
         raise SlopmeisterError(
             f"{error}; Orca's settings before this install are in {saved}"
         ) from None
+    return True
 
 
 def _hooks_health(hooks: dict | None) -> str:

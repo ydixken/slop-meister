@@ -7,6 +7,7 @@ import sys
 from slopmeister import paths
 from slopmeister.workstation import doctor, manifest, orca
 from tests.support.fakes import fake_binary
+from tests.support.in_process import run_cli
 from tests.support.orca_runtime import profile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,9 +18,12 @@ BUILD = 'while [ $# -gt 0 ]; do [ "$1" = -o ] && { mkdir -p "$2"; exit 0; }; shi
 AGENT_TOOLS = ("gh", "glab", "claude", "codex")
 
 
-def machine(tmp_path: Path) -> tuple[Path, Path]:
+def machine(tmp_path: Path, bots: tuple[str, ...] = manifest.BOT_NAMES) -> tuple[Path, Path]:
     home, bin_dir = tmp_path / "home", tmp_path / "bin"
     home.mkdir()
+    for name in bots:
+        (home / manifest.BOTS / name).mkdir(parents=True)
+        (home / manifest.BOTS / name / manifest.BOT_RECORD).write_text("{}\n")
     fake_binary(bin_dir, "launchctl", f'echo "$*" >> {tmp_path}/launchctl.log')
     fake_binary(bin_dir, "osacompile", BUILD)
     for name in ("systemctl", "loginctl"):
@@ -42,17 +46,28 @@ def machine(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def workstation(
-    home: Path, bin_dir: Path, *args: str, **extra_env: str
+    home: Path,
+    bin_dir: Path,
+    *args: str,
+    checkout: Path = ROOT,
+    via_subprocess: bool = False,
+    **extra_env: str,
 ) -> subprocess.CompletedProcess[str]:
     env = {
-        **os.environ,
+        **{
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME") and not k.startswith("ORCA_CLAUDE_")
+        },
         "HOME": str(home),
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "PLOT_SESSION_ORCA": str(bin_dir / "orca"),
         "SLOPMEISTER_PLATFORM": "darwin",
         **extra_env,
     }
-    command = [str(ROOT / "bin/slopmeister"), "workstation", *args]
+    if not via_subprocess and checkout == ROOT:
+        return run_cli(["workstation", *args], env=env)
+    command = [str(checkout / "bin/slopmeister"), "workstation", *args]
     return subprocess.run(command, capture_output=True, text=True, env=env, check=False)
 
 
@@ -111,16 +126,17 @@ def prerequisites(home: Path, bin_dir: Path) -> None:
     for name in ("tier-one.token", "tier-two.token", "tiers.json", "home-assistant.json"):
         (folder / name).write_text("fixture\n")
         (folder / name).chmod(0o600)
-    for relative in (
-        ".local/share/slopmeister/playwright/node_modules/@playwright/cli/playwright-cli.js",
-        "Library/Application Support/orca/plugins/ellebam.context-meter/1/src/reader.mjs",
-    ):
-        (home / relative).parent.mkdir(parents=True, exist_ok=True)
-        (home / relative).touch()
+    reader = "Library/Application Support/orca/plugins/ellebam.context-meter/1/src/reader.mjs"
+    (home / reader).parent.mkdir(parents=True, exist_ok=True)
+    (home / reader).touch()
 
 
-def results(home: Path, bin_dir: Path, platform: str = "darwin") -> dict[str, dict]:
-    run = workstation(home, bin_dir, "doctor", SLOPMEISTER_PLATFORM=platform)
+def results(
+    home: Path, bin_dir: Path, platform: str = "darwin", *, via_subprocess: bool = False
+) -> dict[str, dict]:
+    run = workstation(
+        home, bin_dir, "doctor", via_subprocess=via_subprocess, SLOPMEISTER_PLATFORM=platform
+    )
     assert run.returncode == 0, run.stderr
     found = json.loads(run.stdout)
     assert all(set(item) == {"name", "status", "evidence", "fix"} for item in found)

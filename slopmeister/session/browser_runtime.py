@@ -10,35 +10,38 @@ from slopmeister.session import browser_display as display
 from slopmeister.session import browser_lock as lock
 from slopmeister.session import browser_state as state
 from slopmeister.session.browser_state import (
+    OPEN_TABS,
     PREFIX,
     SECONDS,
     TEMP_ROOT,
     data_home,
     environment,
+    failure,
     hide,
     https_url,
     metadata,
     node,
     private_directory,
+    remove,
+    runtime_of,
     save,
     workspace,
 )
 from slopmeister.session.browser_state import configuration as _configuration
 from slopmeister.session.browser_state import owned as owned
 from slopmeister.session.browser_state import request as protocol_request
+from slopmeister.session.browser_state import socket as socket
 from slopmeister.session.playwright import focus
 
-PAGE_TOOL = data_home() / "playwright"
-PAGE_ENTRY = PAGE_TOOL / "node_modules/@playwright/cli/playwright-cli.js"
-LIBRARY = PAGE_TOOL / "node_modules/playwright-core"
+DATA_HOME = data_home()
+PAGE_ENTRY = DATA_HOME / state.PAGE_CLI
+LIBRARY = DATA_HOME / "playwright/node_modules/playwright-core"
 # The page tool's daemon script, which runs the keeper and starts its Chrome.
 DAEMON = LIBRARY / "lib/entry/cliDaemon.js"
 SESSION = "job"
 # The page tool session that holds the profile's Chrome while any state uses it.
 KEEPER = "keep"
-VIEWPORT = ("1280", "800")
-# Files the page tool creates inside the state, all removed at close.
-OWNED = ("playwright",)
+VIEWPORT = {"width": 1280, "height": 800}
 SNAPSHOTS = "playwright/.playwright-cli"
 # The owner-only state has a size limit, so a long address must not reach it.
 ADDRESS_LIMIT = 1024
@@ -66,8 +69,6 @@ OPTIONS = frozenset(
 CONFIG = {"console": {"level": "none"}}
 # One line of the page tool's tab list, such as "- 2: (current) [Title](https://...)".
 TAB_LINE = re.compile(r"^- (\d+):( \(current\))? .*$", re.MULTILINE)
-# Every reply lists all tabs of the profile, and another session's titles and addresses stay out.
-OPEN_TABS = re.compile(r"^### Open tabs\n(?:- .*\n?)*", re.MULTILINE)
 ATTACHED = re.compile(r"^- [^\n]+:\n  - status: open\n  - browser-type: \w+ \(attached\)$", re.M)
 FILLED = "BROWSER_PAGE_REFUSED: a credential field holds a value"
 UNANSWERED = "BROWSER_PAGE_REFUSED: the page does not answer"
@@ -96,7 +97,7 @@ def start(url: str, profile: str, private_display: bool = False) -> dict:
             attach(root, url)
         except (ValueError, OSError) as error:
             try:
-                teardown(root, metadata(root), runtime)
+                discard(root, runtime)
             except ValueError, OSError:
                 raise ValueError(f"{error}; retain state {root} for cleanup") from None
             finally:
@@ -137,16 +138,19 @@ def attach(root: Path, url: str) -> None:
         raise ValueError(f"BROWSER_START_FAILED: {failure(done)}")
     data = {**metadata(root), "tab_unproven": True}
     save(root, data)
-    done = session(root, ["tab-new", url])
-    current = current_tab(session(root, ["tab-list"]))
-    if done.returncode or current is None:
-        raise ValueError(f"BROWSER_START_FAILED: {failure(done)}")
-    data["own"] = request(root, {"action": "own", "index": current})["target"]
+    # The helper names the tab it opened or says that this tab is closed. After any other end the
+    # tab stays unproven.
+    opened = request(root, {"action": "open", "url": url, "viewport": VIEWPORT})
+    closed = opened.get("closed")
+    if closed is None:
+        data["own"] = opened["target"]
     del data["tab_unproven"]
     save(root, data)
-    done = session(root, ["resize", *VIEWPORT])
-    if done.returncode:
-        raise ValueError(f"BROWSER_START_FAILED: {failure(done)}")
+    if closed is not None:
+        reason = TAB_LOST if closed == "PAGE_LOST" else closed
+        raise ValueError(f"BROWSER_START_FAILED: {reason}")
+    # The index can have shifted since, so only the guard below proves the selected tab.
+    session(root, ["tab-select", str(opened["index"])])
     shutil.rmtree(root / SNAPSHOTS, ignore_errors=True)
     try:
         guard(root, data)
@@ -157,20 +161,6 @@ def attach(root: Path, url: str) -> None:
 def current_tab(done: subprocess.CompletedProcess) -> int | None:
     found = [int(m.group(1)) for m in TAB_LINE.finditer(done.stdout) if m.group(2)]
     return found[0] if not done.returncode and len(found) == 1 else None
-
-
-def socket(root: Path) -> str:
-    found = list((runtime_of(root) / "sockets/browser").glob("*.sock"))
-    if len(found) != 1:
-        raise ValueError("BROWSER_CONNECTION_LOST: close the state and start again")
-    return str(found[0])
-
-
-def runtime_of(root: Path) -> Path:
-    name = metadata(root).get("profile")
-    if not isinstance(name, str):
-        raise ValueError("BROWSER_STATE_REFUSED")
-    return state.runtime(name)
 
 
 def request(root: Path, payload: dict) -> dict:
@@ -300,14 +290,6 @@ def close_tab(
     return session(root, ["tab-select", str(main)])
 
 
-def failure(done: subprocess.CompletedProcess) -> str:
-    """The page tool's own error line, with no address tail and no other session's tab."""
-    text = hide(OPEN_TABS.sub("", f"{done.stdout}\n{done.stderr}"))
-    # A navigation failure names Chrome's network error with no error type before it.
-    found = (line for line in text.splitlines() if re.match(r"\w*Error: |net::ERR_", line))
-    return next(found, "the page tool gave no error")
-
-
 def guard(root: Path, data: dict, foreign: bool = False) -> dict:
     """Refuse the page tool unless its current tab is an own live page with no credential value."""
     tabs = session(root, ["tab-list"])
@@ -363,26 +345,20 @@ def teardown(root: Path, data: dict, runtime: Path) -> bool:
     if joined and session(root, ["detach"]).returncode:
         raise ValueError("BROWSER_CLOSE_UNCONFIRMED")
     if attached(runtime) == 0:
-        closed = not keeper_open(runtime) or not keeper(runtime, ["close"]).returncode
+        closed = keeper_open(runtime) is False or not keeper(runtime, ["close"]).returncode
         # The display holds the Chrome, so it stops even when the keeper did not answer.
         display.stop(runtime)
         if not closed:
             raise ValueError("BROWSER_CLOSE_UNCONFIRMED: the profile's Chrome did not close")
         left = False
-    remove(root)
     return left
 
 
-def remove(root: Path) -> None:
-    if any(p.name not in {*OWNED, "owner.json"} for p in root.iterdir()):
-        raise ValueError("BROWSER_STATE_REFUSED")
-    if any((root / name).is_symlink() for name in OWNED):
-        raise ValueError("BROWSER_STATE_REFUSED")
-    for name in OWNED:
-        if (root / name).exists():
-            shutil.rmtree(root / name)
-    (root / "owner.json").unlink()
-    root.rmdir()
+def discard(root: Path, runtime: Path) -> None:
+    """Remove the state of a failed start, unless its tab may still be open."""
+    if teardown(root, metadata(root), runtime):
+        raise ValueError("BROWSER_CLOSE_UNCONFIRMED")
+    remove(root)
 
 
 def close(root: Path) -> dict:
@@ -390,6 +366,7 @@ def close(root: Path) -> dict:
     runtime = runtime_of(root)
     with lock.locked(runtime):
         left = teardown(root, data, runtime)
+        remove(root)
     if not left:
         return {"result": "BROWSER_CLOSED"}
     tab = data.get("address", "A tab of this state")
