@@ -1,6 +1,6 @@
 # Secret requests in two tiers
 
-Home installation puts `~/.local/bin/op` first on `PATH`. Marked sessions (`SLOPMEISTER_SECRET_BROKER=1`) select a tier token for real `op run`. Unmarked terminals pass commands through. No broker runs.
+Home installation puts `~/.local/bin/op` first on `PATH`. Marked sessions (`SLOPMEISTER_SECRET_BROKER=1`) select a tier token for real `op run` and turn off desktop integration for that call. The launcher passes the mark and workspace to Codex shell commands even when Codex keeps only core environment variables. Unmarked terminals pass commands through. No broker runs.
 
 Marked-session `op` uses the macOS user temporary folder or Linux `XDG_RUNTIME_DIR`. Unset or empty roots refuse execution. Roots must be absolute directories outside the workspace, user-owned, mode 700 and not symlinks. Inherited and tiered env-file `TMPDIR` and `XDG_RUNTIME_DIR` literals are preserved. Desktop env-file overrides and runtime `op://` values are not. Existing daemons need operator cleanup.
 

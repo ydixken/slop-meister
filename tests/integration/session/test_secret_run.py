@@ -17,14 +17,24 @@ from tests.support.op_session import ONE, TWO, private
 CHILD = ["sh", "-c", 'echo "CHILD token=${OP_SERVICE_ACCOUNT_TOKEN:-absent} demo=$DEMO"']
 
 
-def test_tier_one_reaches_the_command_without_a_question_or_the_token(machine):
-    """Bug: an everyday secret asks the phone, or the command can read the service token."""
-    done = op(machine, "run", "--env-file=one.env", "--", *CHILD)
+@pytest.mark.parametrize("setting,expected", [("true", "true"), ("synthetic-unsupported", "unset")])
+def test_tier_one_reaches_the_command_without_a_question_or_the_token(
+    machine, tmp_path, setting, expected
+):
+    """Bug: an everyday secret opens the desktop app or exposes the service token."""
+    machine.extra_env["OP_BIOMETRIC_UNLOCK_ENABLED"] = setting
+    fake_binary(
+        tmp_path / "real", "op", '[ "$OP_BIOMETRIC_UNLOCK_ENABLED" = false ] || exit 91\n' + REAL_OP
+    )
+    check = f'test "${{OP_BIOMETRIC_UNLOCK_ENABLED-unset}}" = {expected}'
+    child = ["sh", "-c", check + " && " + CHILD[-1]]
+    done = op(machine, "run", "--env-file=one.env", "--", *child)
     assert done.returncode == 0, done.stderr
     assert done.stdout == "CHILD token=absent demo=op://Everyday/Item/credential\n"
     (call,) = real_calls(machine)
     assert call.startswith("run -- /usr/bin/env -u OP_SERVICE_ACCOUNT_TOKEN ")
     assert call.endswith(f"token={ONE}")
+    assert "synthetic-unsupported" not in call
     assert machine.asked == []
 
 
@@ -134,10 +144,14 @@ def test_route_word_inside_an_op_run_is_refused(machine):
     assert real_calls(machine) == [] and machine.asked == []
 
 
-def test_desktop_route_uses_no_token_and_no_home_assistant(machine):
+def test_desktop_route_uses_no_token_and_no_home_assistant(machine, tmp_path):
     """Bug: the ordered desktop route still depends on a token file or on Home Assistant."""
     for name in ("tier-one.token", "tier-two.token", secret_tier.LISTS, secret_approval.SETTINGS):
         (machine.home / secret_tier.DIRECTORY / name).unlink()
+    machine.extra_env["OP_BIOMETRIC_UNLOCK_ENABLED"] = "true"
+    fake_binary(
+        tmp_path / "real", "op", '[ "$OP_BIOMETRIC_UNLOCK_ENABLED" = true ] || exit 91\n' + REAL_OP
+    )
     done = op(machine, "desktop", "--", "op", "run", "--env-file=two.env", "--", *CHILD)
     assert done.returncode == 0, done.stderr
     (call,) = real_calls(machine)

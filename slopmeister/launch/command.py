@@ -251,6 +251,16 @@ def session_marker(launch: Launch) -> str:
     return marker + _prompt_route(launch)
 
 
+def codex_shell(launch: Launch) -> str:
+    """Keep the launcher's secret route and workspace when Codex filters inherited variables."""
+    mark, _, value = BROKER_MARK.partition("=")
+    settings = {mark: value, "SLOPMEISTER_SESSION_WORKSPACE": str(launch.wt)}
+    return "".join(
+        " -c " + shq(f"shell_environment_policy.set.{name}={_inline(setting)}")
+        for name, setting in settings.items()
+    )
+
+
 def line(launch: Launch) -> str:
     """Extra arguments land before a non-variadic separator so no option swallows the kickoff."""
     prompt = f'-- "$(cat {shq(str(launch.kickoff_file))})${{{NOTICE_VARIABLE}}}"'
@@ -297,7 +307,7 @@ def line(launch: Launch) -> str:
     return (
         f"cd {wt} && {env}{shq(str(launch.codex_bin))} --no-daemon{codex_mode(launch)}"
         f"{_tail(launch)}{_native_approvals(launch)}"
-        f"{CODEX_ROOTS} -C {wt} {prompt}"
+        f"{CODEX_ROOTS}{codex_shell(launch)} -C {wt} {prompt}"
     )
 
 

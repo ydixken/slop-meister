@@ -72,6 +72,7 @@ def validate_names(names: tuple[str, ...], reserved: tuple[str, ...]) -> None:
 
 # Apple's _CS_DARWIN_USER_TEMP_DIR key is not named in Python's confstr table.
 DARWIN_USER_TEMP_DIR = 65537
+BIOMETRICS = "OP_BIOMETRIC_UNLOCK_ENABLED"
 
 
 def cli_environment(env: dict[str, str]) -> dict[str, str]:
@@ -97,7 +98,7 @@ def cli_environment(env: dict[str, str]) -> dict[str, str]:
 
 
 def command_environment(argv: list[str], env: dict[str, str], token: str) -> list[str]:
-    """Restore the command's original roots after op resolves and masks its environment."""
+    """Restore the command's environment after op resolves and masks it."""
     if argv[:1] != ["run"] or "--" not in argv:
         return argv
     split = argv.index("--") + 1
@@ -106,6 +107,10 @@ def command_environment(argv: list[str], env: dict[str, str], token: str) -> lis
     names = ("TMPDIR", "XDG_RUNTIME_DIR")
     unset = [arg for name in names for arg in ("-u", name)]
     values = [f"{name}={env[name]}" for name in names if name in env]
+    if token in env:
+        unset.extend(("-u", BIOMETRICS))
+        if (setting := env.get(BIOMETRICS)) in ("true", "false"):
+            values.append(f"{BIOMETRICS}={setting}")
     return [*argv[:split], "/usr/bin/env", "-u", token, *unset, *values, *argv[split:]]
 
 

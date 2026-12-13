@@ -11,6 +11,7 @@ import sys
 
 from slopmeister.session import secret_approval, secret_metadata, secret_tier
 from slopmeister.session.secret_env import (
+    BIOMETRICS,
     NO_MASKING,
     cli_environment,
     command_environment,
@@ -67,6 +68,8 @@ def execute(argv: list[str], env: dict[str, str] | None = None) -> int:
         if os.environ.get(MARK) == "1":
             argv = command_environment(argv, env, TOKEN)
             env = cli_environment(env)
+            if argv[:1] == ["run"] and TOKEN in env:
+                env[BIOMETRICS] = "false"
         os.execve(binary, [str(binary), *argv], env)
     except ValueError as error:
         print(f"op: {error}", file=sys.stderr)
@@ -258,7 +261,7 @@ def metadata(args: list[str]) -> int:
         tier = secret_tier.tier(scope)
         approved({"env": scope, "argv": ["op", "metadata", *args], "files": [], "literals": []})
         token = secret_tier.token(tier)
-        env = cli_environment(normalized(token)) | {"OP_BIOMETRIC_UNLOCK_ENABLED": "false"}
+        env = cli_environment(normalized(token)) | {BIOMETRICS: "false"}
         secret_metadata.output((vault, search), binary, env)
     except (ValueError, Refusal) as error:
         message = str(error).removesuffix(f". {ORDER_DESKTOP}")

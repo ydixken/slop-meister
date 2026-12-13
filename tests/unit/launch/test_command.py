@@ -61,7 +61,7 @@ def test_claude_launch_line_carries_the_override_that_chose_its_store(tmp_path, 
 
 
 def test_codex_launch_line_golden(tmp_path, monkeypatch):
-    """Bug: a worker inherits Orca's home or stops on approval menus and sandbox refusals."""
+    """Bug: a worker inherits Orca's home, or shell filtering sends op to the desktop app."""
     launch = _launch(tmp_path, "codex", monkeypatch)
     launch.grants = ["--grant", "/v"]
     assert command.line(launch) == (
@@ -72,6 +72,8 @@ def test_codex_launch_line_golden(tmp_path, monkeypatch):
         "--model 'o'\\''k' '--config' "
         "'notice=\"x(git *)\"' -c 'project_root_markers=[\"AGENTS.md\"]' "
         "-c 'project_doc_fallback_filenames=[]' -c 'project_doc_max_bytes=65536' "
+        "-c 'shell_environment_policy.set.SLOPMEISTER_SECRET_BROKER=\"1\"' "
+        f"-c 'shell_environment_policy.set.SLOPMEISTER_SESSION_WORKSPACE=\"{WT}\"' "
         f"-C '{WT}' "
         f"-- \"$(cat '{tmp_path}/example-client-wt1.md')${{inbox_notice}}\""
     )
