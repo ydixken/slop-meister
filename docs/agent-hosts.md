@@ -77,7 +77,7 @@ python3 src/skills/browser-login/scripts/browser.py close <state>
 
 `start` prints the `state` that `close` takes. On a Linux desktop with no monitor, add `--private-display` before the address. Agents need no Chrome extension for this route, so install none for them.
 
-The doctor's `agent-browser` result is then `ok`. It also reads `ok` (not set up, optional) while the page tool and every agent profile are missing. Once one of them exists, each missing part is a `problem` with its fix.
+The doctor's `agent-browser` result is then `ok`. While the page tool and every agent profile are missing, it reports `optional` and names the feature that stays off. Once one of them exists, each missing part is a `problem` with its fix.
 
 `start` and the doctor refuse a browser folder that other users can read, and a link in its place. Check the folder named in the result, replace a link with the real folder, run `chmod 700 <folder>` yourself and repeat the step.
 
@@ -100,6 +100,8 @@ Ikarus has a collector on each machine that runs agents and one viewer that serv
 
 - **One machine.** The same Linux machine runs agents, the collector and the viewer, and nothing crosses the network. `task host:ikarus:deploy` installs both, and `ikarus_senders` stays empty.
 - **Two machines.** The Linux machine runs the viewer, and a Mac runs its own collector that sends to it over SSH. Make a key on the Mac with `ssh-keygen -t ed25519 -f ~/.ssh/ikarus-sender -N ''`. List the Mac in `ikarus_senders` with a short lowercase name, that public key and the Mac's tailnet address, set `ikarus_send_target` to the viewer machine's login and put its SSH host key in the `ikarus_known_hosts` file beside the settings. Deploy again, then run `task host:ikarus:mac:install HOST_SETTINGS=/absolute/settings.yml` on the Mac. The viewer machine accepts that key only from that address and only to hand over a snapshot. To stop a Mac sending, remove it from `ikarus_senders` and its line from `~/.ssh/authorized_keys` on the viewer machine, because the deploy refuses a receiver line whose key is no longer listed.
+
+When replacing a Mac sender, unload the old job with `launchctl bootout "gui/$(id -u)/local.ikarus"`. Wait until `launchctl print "gui/$(id -u)/local.ikarus"` reports that the job is gone before running the install task again.
 
 A Linux machine that only runs agents cannot send to a viewer on another machine yet. Only a Mac can be the second machine.
 

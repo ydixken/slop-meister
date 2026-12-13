@@ -11,6 +11,7 @@ from slopmeister.errors import EXIT_USAGE
 from slopmeister.workstation import (
     agy_hooks,
     bot_reads,
+    checkout,
     clean,
     codex_config,
     codex_hooks,
@@ -33,6 +34,7 @@ def _change(item: state.Item, home: Path) -> str:
     if item.name in rules.NAMES or item.name in bot_reads.names():
         return (rules if item.name in rules.NAMES else bot_reads).change(home, item.name)
     merged = {
+        checkout.NAME: checkout.change,
         manifest.CODEX_CONFIG: codex_config.change,
         codex_hooks.NAME: codex_hooks.change,
         agy_hooks.NAME: agy_hooks.change,
@@ -75,8 +77,12 @@ def _diff(home: Path) -> int:
 
 def _install(home: Path, names: list[str], everything: bool) -> int:
     if not names and not everything:
-        print("name the entries to install, or pass --all:")
-        print("\n".join(f"  {item.status}: {item.name}" for item in state.pending(home)))
+        pending = {item.name for item in state.pending(home)}
+        print("name groups or entries to install, or pass --all:")
+        for group, members in manifest.groups().items():
+            count = sum(1 for member in members if member in pending)
+            print(f"  {group}: {count} pending ({len(members)} total)")
+        print("example: task home:install -- core policy  (run task home:diff for file details)")
         return EXIT_USAGE
     chosen = set(manifest.names()) - manifest.METER_ENTRIES if everything else install.select(names)
     install.install(home, chosen)
