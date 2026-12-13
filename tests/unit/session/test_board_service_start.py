@@ -3,6 +3,8 @@
 import base64
 import io
 import json
+import socket
+import struct
 import sys
 from types import SimpleNamespace
 
@@ -18,6 +20,37 @@ from tests.unit.session.test_board_client import LISTED
 
 # The same Mac with the pinned alias and Grove settings as the client tests.
 mac = client.mac
+
+
+@pytest.mark.parametrize(
+    ("option", "credentials", "expected"),
+    [
+        (17, struct.pack("3i", 1, 100, 0), True),
+        (17, struct.pack("3i", 1, 101, 0), False),
+        (None, b"", False),
+        (17, b"", False),
+        (17, OSError("no peer credentials"), False),
+    ],
+    ids=["own-uid", "other-uid", "no-option", "short-frame", "socket-error"],
+)
+def test_peer_server_requires_valid_credentials_for_its_uid(
+    monkeypatch, option, credentials, expected
+):
+    """A missing or unreadable kernel credential must refuse the request."""
+    monkeypatch.setattr(socket, "SO_PEERCRED", option, raising=False)
+
+    def getsockopt(_request, level, name, size):
+        assert option is not None
+        assert (level, name, size) == (socket.SOL_SOCKET, option, struct.calcsize("3i"))
+        if isinstance(credentials, OSError):
+            raise credentials
+        return credentials
+
+    monkeypatch.setattr(socket.socket, "getsockopt", getsockopt)
+    server = board_service.PeerServer.__new__(board_service.PeerServer)
+    server.uid = 100
+    with socket.socket() as request:
+        assert server.verify_request(request, None) is expected
 
 
 def test_one_socket_for_the_page_and_the_agent_never_starts(tmp_path, monkeypatch, capsys):
