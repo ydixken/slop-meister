@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import contextmanager, suppress
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, fields
 import fcntl
 import json
 import os
@@ -22,68 +22,11 @@ from slopmeister.session.worker_status_progress import (
     Worker,
     sample,
 )
+from slopmeister.session.worker_status_reminder import Owner
 
 CONTROL_SECONDS = 5
 BOTS = ".orca/bots"
 STALLS = "stalls.json"
-
-
-@dataclass(frozen=True)
-class Owner:
-    workspace: str
-    # The Orca session of the bot chat that armed the watch, and the bot address.
-    handle: str
-    run: str
-
-    @property
-    def lease(self) -> str:
-        return f"timer-{self.handle}"
-
-    def current(self, binary: str) -> bool | None:
-        """Check the local bot, its folder record and its calling chat. A removed bot's folder
-        can remain. Return None when the ownership check was unavailable."""
-        address = self.run.removeprefix("bot:")
-        try:
-            response = status.read_json([binary, "bot", "list", "--environment", "local", "--json"])
-            chats = status.read_json(
-                [binary, "bot", "chats", "--environment", "local", "--all", "--json"]
-            )
-        except status.ReadError:
-            return None
-        result = response.get("result")
-        bots = prompt_record.local_bots(result) if isinstance(result, dict) else None
-        listing = chats.get("result")
-        listing = listing if isinstance(listing, dict) else {}
-        # Only a successful chat listing that names its bot can show that another bot owns it.
-        chats_read = chats.get("ok") is True and isinstance(chat_rows := listing.get("chats"), list)
-        chats_read = chats_read and _named(listing.get("bot")) and all(map(_chat, chat_rows))
-        # A bot row without its name or ID cannot show which bot owns the folder record.
-        listed = bots is not None and all(map(_complete, bots))
-        if response.get("ok") is not True or not chats_read or not listed or bots is None:
-            return None
-        matches = [bot for bot in bots if address in (bot["name"], bot["id"])]
-        # Orca's chat listing identifies the owner by display name.
-        if len(matches) != 1 or sum(bot["name"] == matches[0]["name"] for bot in bots) != 1:
-            return False
-        bot = matches[0]
-        record = reminder.bot_record(Path(self.workspace))
-        # An unreadable record, such as one Orca is rewriting, shows no change of owner while
-        # Orca still lists the bot.
-        owned = record == bot["id"]
-        return None if record is None else owned and reminder.own_chat(chats, bot["name"])
-
-
-def _complete(bot: dict) -> bool:
-    return _named(bot.get("name")) and _named(bot.get("id"))
-
-
-def _chat(row: object) -> bool:
-    """A chat row that can show whether it is the calling chat, absent `self` meaning not."""
-    return isinstance(row, dict) and isinstance(row.get("self", False), bool)
-
-
-def _named(value: object) -> bool:
-    return isinstance(value, str) and value != ""
 
 
 def member(values: list[str], now: int) -> Worker:
@@ -107,7 +50,7 @@ def member(values: list[str], now: int) -> Worker:
 
 def attached_owner(binary: str, run: str, *, verify: bool = True) -> Owner:
     workspace = Path.cwd().resolve()
-    if not prompt_record.BOT.fullmatch(run):
+    if not prompt_record.BOT_INPUT.fullmatch(run):
         raise status.ReadError("watch requires a bot address as its owner")
     # A bot has no terminal or Run, so its own folder and Orca's bot list bind it.
     if workspace.parent != (Path.home() / BOTS).resolve():
@@ -117,7 +60,7 @@ def attached_owner(binary: str, run: str, *, verify: bool = True) -> Owner:
         raise status.ReadError("watch requires the bot's own chat")
     owner = Owner(str(workspace), chat, run)
     # The armed timer verifies in its loop, which retries a lookup that Orca cannot answer yet.
-    if verify and not owner.current(binary):
+    if verify and not owner.current(binary, explain_ambiguous=True):
         raise status.ReadError("bot did not verify")
     return owner
 

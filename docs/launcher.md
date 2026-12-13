@@ -27,7 +27,7 @@ Launcher options precede the native `--` tail. `--model <name>` selects the mode
 
 `--issue <n>` fetches a GitHub issue body. `--issue-id <n>` associates a stdin kickoff with its GitHub issue. `--note <path>` fetches a vault-relative Markdown kickoff. The declaration permits only its task source, and issue association requires a GitHub repository. Use one source with its required mode line.
 
-`--managed-by bot:<address>` routes worker management and native permission requests to an Orca bot. The address can be its display name or its ID from `orca bot list --json`. The launcher accepts up to 64 ASCII letters, digits, underscores or hyphens, beginning with a letter. For a display name with spaces, use its ID if the ID starts with a letter.
+`--managed-by bot:<address>` routes worker management and native permission requests to an Orca bot. The address can be its display name or its ID from `orca bot list --json`. Quote a display name with spaces, as in `--managed-by 'bot:My Bot'`. The launcher saves the matched bot's ID for such names. A bot ID has up to 64 ASCII letters, digits, underscores or hyphens and starts with a letter or digit.
 
 The launcher checks the local list first. If the bot is absent, only one paired host may list it. Use `<environment>:bot:<address>` to select a paired host. Its own list must confirm a single match. Only a bot can manage a worker. Redispatch checks the saved address again. It warns and skips a missing bot and stops if the list is unavailable or ambiguous. A new address can replace the saved one except in a proof session.
 

@@ -1,13 +1,14 @@
 """A bot manager's wake: its chat binding and the one-time Orca reminder for a due batch."""
 
 from contextlib import suppress
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
 import re
 import time
 
-from slopmeister.session import launch_identity
+from slopmeister.session import launch_identity, prompt_record
 from slopmeister.session import worker_status_read as status
 from slopmeister.session.worker_status_progress import MINUTE
 
@@ -26,6 +27,70 @@ PROMPT = (
     "who restarts the worker, and host:local does that by itself."
 )
 STALLS = ("nudge", "escalate")
+
+
+@dataclass(frozen=True)
+class Owner:
+    workspace: str
+    # The Orca session of the bot chat that armed the watch, and the bot address.
+    handle: str
+    run: str
+
+    @property
+    def lease(self) -> str:
+        return f"timer-{self.handle}"
+
+    def current(self, binary: str, *, explain_ambiguous: bool = False) -> bool | None:
+        """Whether this bot still owns its folder record and calling chat, or None if unreadable."""
+        selector = self.run.removeprefix("bot:")
+        try:
+            response = status.read_json([binary, "bot", "list", "--environment", "local", "--json"])
+            chats = status.read_json(
+                [binary, "bot", "chats", "--environment", "local", "--all", "--json"]
+            )
+        except status.ReadError:
+            return None
+        result = response.get("result")
+        bots = prompt_record.local_bots(result) if isinstance(result, dict) else None
+        listing = raw if isinstance((raw := chats.get("result")), dict) else {}
+        chats_read = (
+            chats.get("ok") is True
+            and isinstance(chat_rows := listing.get("chats"), list)
+            and _named(listing.get("bot"))
+            and all(map(_chat, chat_rows))
+        )
+        if (
+            response.get("ok") is not True
+            or not chats_read
+            or bots is None
+            or not all(map(_complete, bots))
+        ):
+            return None
+        matched = prompt_record.match_bots(bots, selector)
+        if explain_ambiguous and len(matched) > 1:
+            hint = prompt_record.ambiguous_hint(matched)
+            raise status.ReadError(
+                f"multiple Orca bots match {selector!r}, pass bot:<id> instead{hint}"
+            )
+        # The chat listing identifies its owner by display name.
+        if len(matched) != 1 or sum(row["name"] == matched[0]["name"] for row in bots) != 1:
+            return False
+        bot = matched[0]
+        record = bot_record(Path(self.workspace))
+        return None if record is None else record == bot["id"] and own_chat(chats, bot["name"])
+
+
+def _complete(bot: dict) -> bool:
+    return _named(bot.get("name")) and _named(bot.get("id"))
+
+
+def _chat(row: object) -> bool:
+    """A chat row that can show whether it is the calling chat, absent `self` meaning not."""
+    return isinstance(row, dict) and isinstance(row.get("self", False), bool)
+
+
+def _named(value: object) -> bool:
+    return isinstance(value, str) and value != ""
 
 
 def own_chat(chats: dict, name: str) -> bool:

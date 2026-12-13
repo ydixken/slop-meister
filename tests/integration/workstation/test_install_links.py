@@ -14,10 +14,10 @@ from tests.support.workstation import workstation as run_workstation
 NAME = ".local/bin/op"
 
 
-def workstation(home, binaries, *args, **extra):
+def workstation(home, binaries, *args, XDG_DATA_HOME=None):
     """Run the command with a canonical data directory, which the browser tool needs at import."""
     return run_workstation(
-        home, binaries, *args, **{"XDG_DATA_HOME": str(home.parent / "xdg"), **extra}
+        home, binaries, *args, XDG_DATA_HOME=XDG_DATA_HOME or str(home.parent / "xdg")
     )
 
 
@@ -143,13 +143,24 @@ def test_linked_backup_destination_refuses_before_either_file_changes(
     assert target.read_bytes() == b"foreign backup bytes\n" and link.is_symlink()
 
 
+def _expand(tokens: set[str]) -> set[str]:
+    groups = manifest.groups()
+    expanded = set()
+    for token in tokens:
+        if token in groups:
+            expanded.update(groups[token])
+        else:
+            expanded.add(token)
+    return expanded
+
+
 def test_the_documented_common_install_names_every_common_entry():
     """Bug: the common command omitted prompt_signal.py, so every prompt hook failed to import."""
     guide = (ROOT / "docs/home-install.md").read_text()
     command = re.search(r"```bash\ntask home:install -- (.*?)```", guide, re.S)
     later = re.search(r"\| History after initialization \|([^\n]*)", guide)
     assert command and later
-    named = set(command[1].split()) | set(re.findall(r"`([^`]+)`", later[1]))
+    named = _expand(set(command[1].split()) | set(re.findall(r"`([^`]+)`", later[1])))
     assert [entry.destination for entry in manifest.COMMON if entry.destination not in named] == []
 
 
@@ -158,9 +169,30 @@ def test_the_guide_names_every_entry_the_doctor_requires(tmp_path):
     guide = (ROOT / "docs/home-install.md").read_text()
     commands = re.findall(r"task home:install -- ([^`]*)", guide)
     rows = "".join(re.findall(r"\n\|[^|\n]+\|([^\n]*)", guide))
-    named = {word for command in commands for word in command.split()}
-    named |= set(re.findall(r"`([^`]+)`", rows))
+    named = _expand(
+        {word for command in commands for word in command.split()}
+        | set(re.findall(r"`([^`]+)`", rows))
+    )
     _, _, optional = host.home_setup(tmp_path)
     # docs/orca.md owns Orca's managed settings entry.
     required = {item.name for item in state.items(tmp_path)} - optional - {orca.NAME}
     assert sorted(required - named) == []
+
+
+def test_checkout_link_can_be_repaired_but_its_parent_cannot_redirect_install(tmp_path):
+    """The ordinary link check refused the installer's own link after moving a checkout."""
+    home, binaries = machine(tmp_path)
+    name = ".slopmeister/checkout"
+    link = home / name
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(tmp_path / "moved")
+    result = workstation(home, binaries, "install", name)
+    assert result.returncode == 0, result.stderr
+    assert link.is_symlink() and (link / "bin/slopmeister").is_file()
+    link.parent.rename(tmp_path / "saved")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link.parent.symlink_to(outside)
+    result = workstation(home, binaries, "install", name, ".claude/CLAUDE.md")
+    assert result.returncode != 0 and "unsafe symlink" in result.stderr
+    assert not list(outside.iterdir()) and not (home / ".claude/CLAUDE.md").exists()

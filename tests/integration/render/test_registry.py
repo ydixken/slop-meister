@@ -293,7 +293,7 @@ def test_every_bot_takes_a_managers_rules_as_permissions_it_can_use():
     assert allow[: len(base["permissions"]["allow"])] == base["permissions"]["allow"]
     # Bug: a bypass-mode bot shows a native menu for an ask rule.
     assert "ask" not in bot["permissions"]
-    root = "$HOME/dev/slop-meister"
+    root = "$HOME/.slopmeister/checkout"
     unchecked = ("terminal send", "terminal close", "slopmeister-prompt answer")
     assert not [rule for rule in allow if any(form in rule for form in unchecked)]
     for rule in (
@@ -334,6 +334,9 @@ def test_every_rendered_bot_soul_carries_the_shared_part_and_its_hard_limits():
     ):
         assert limit in shared
     assert "such as an account security setting or a Hypergrowth grant" in shared
+    # Bug: without a board the question went to chat, which the owner's phone did not show.
+    assert "So does a question no board takes or shows in one `list`" in shared
+    assert "Put no other question there, only its number and link" in shared
     # Bug: a renamed dispatcher bot loses the relay trust that workers give `bot:Dispatcher`.
     assert "Your address is `bot:Dispatcher`" in (DIST / "orca/bots/dispatcher/SOUL.md").read_text()
 

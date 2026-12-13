@@ -194,7 +194,7 @@ def test_codex_hook_waits_for_the_manager_only_where_a_person_answers(tmp_path, 
         ("bot:Scout", "bot:Scout", None),
         (f"bot:{LOCAL_ID}", f"bot:{LOCAL_ID}", None),
         (f"bot:{PAIRED_ID}", f"laptop:bot:{PAIRED_ID}", None),
-        ("bot:Collision", None, "ambiguous bot address"),
+        ("bot:Collision", None, "multiple Orca bots match 'Collision', pass bot:<id> instead"),
         ("laptop:bot:Dispatcher", "laptop:bot:Dispatcher", None),
         # Bug: a bot on a paired host could not take its worker by its bare name.
         ("bot:Dispatcher", "laptop:bot:Dispatcher", None),
@@ -212,7 +212,9 @@ def test_codex_hook_waits_for_the_manager_only_where_a_person_answers(tmp_path, 
             "--managed-by laptop:bot:Scout: no Orca bot named Scout on paired Orca 'laptop'",
         ),
         ("lab:bot:Dispatcher", None, "environment_not_found"),
-        ("bot:Sel fie", None, "--managed-by 'bot:Sel fie' must match"),
+        ("bot:Sel fie", None, "no Orca bot named Sel fie on this host or a paired one"),
+        ("bot:Sel:fie", None, "--managed-by 'bot:Sel:fie' must match"),
+        ("bot:-flag", None, "--managed-by 'bot:-flag' must match"),
         ("local:bot:Scout", None, "--managed-by 'local:bot:Scout' must match"),
         ("bot:bot:Scout", None, "--managed-by 'bot:bot:Scout' must match"),
         # A session no longer manages a worker, on this host or a paired one.
@@ -267,47 +269,99 @@ def test_worker_takes_a_bot_manager_only_from_its_hosts_bot_list(tmp_path, named
 
 
 @pytest.mark.parametrize(
-    ("address", "incomplete"),
-    [("Reviewer", {"id": PAIRED_ID}), (PAIRED_ID, {"name": "Reviewer"})],
-    ids=["missing-name", "missing-id"],
+    ("named", "saved", "refusal"),
+    [
+        (
+            "bot:Build | Manager",
+            "bot:8a94d1db-2183-4bd3-abdf-4ff3af615b50",
+            None,
+        ),
+        (
+            "bot:8a94d1db-2183-4bd3-abdf-4ff3af615b50",
+            "bot:8a94d1db-2183-4bd3-abdf-4ff3af615b50",
+            None,
+        ),
+        (
+            "bot:ba1d1540-5ad4-4aa4-8c44-f7578e3bb698",
+            "bot:ba1d1540-5ad4-4aa4-8c44-f7578e3bb698",
+            None,
+        ),
+        ("bot:Remote | Bot", "laptop:bot:1111aaaa-2222-4333-8444-555566667777", None),
+        (
+            "bot:Dup | Bot",
+            None,
+            "multiple Orca bots match 'Dup | Bot', pass bot:<id> instead "
+            "(bot:9a111111-1111-4111-8111-111111111111, bot:a2222222-2222-4222-8222-222222222222)",
+        ),
+        ("bot:alpha", None, "multiple Orca bots match 'alpha'"),
+        (
+            "bot:Shared | Bot",
+            None,
+            "paired Orcas lab, laptop each list a bot named Shared | Bot, name one as "
+            "<environment>:bot:Shared | Bot "
+            "(lab:bot:22222222-aaaa-bbbb-cccc-dddddddddddd, "
+            "laptop:bot:11111111-aaaa-bbbb-cccc-dddddddddddd)",
+        ),
+    ],
 )
-def test_incomplete_local_identity_never_hands_the_route_to_a_paired_bot(
-    tmp_path, address, incomplete
-):
-    """A local row missing the requested field could be the manager."""
+def test_display_names_with_spaces_bot_ids_and_ambiguous_matches(tmp_path, named, saved, refusal):
+    """Spaces/signs in display names, digit/letter bot IDs and ambiguity refusals."""
     world = machine(tmp_path)
     plots = declare(tmp_path / "plots-declared", "example-app", "committed", commit="allow")
     repo = target(tmp_path / "repo")
-    manager = {"name": "Reviewer", "id": PAIRED_ID}
-    local = {"rows": [incomplete, manager | {"server": {"on": "laptop"}}]}
-    bots = orca(tmp_path, plots, local=local, laptop={"rows": [manager]})
+    local_rows = [
+        {"id": "8a94d1db-2183-4bd3-abdf-4ff3af615b50", "name": "Build | Manager"},
+        {"id": "ba1d1540-5ad4-4aa4-8c44-f7578e3bb698", "name": "Dispatcher"},
+        {"id": "9a111111-1111-4111-8111-111111111111", "name": "Dup | Bot"},
+        {"id": "a2222222-2222-4222-8222-222222222222", "name": "Dup | Bot"},
+        {"id": "alpha", "name": "First"},
+        {"id": "beta", "name": "alpha"},
+        {
+            "id": "1111aaaa-2222-4333-8444-555566667777",
+            "name": "Remote | Bot",
+            "server": {"name": "laptop", "on": "laptop"},
+        },
+        {
+            "id": "11111111-aaaa-bbbb-cccc-dddddddddddd",
+            "name": "Shared | Bot",
+            "server": {"name": "laptop", "on": "laptop"},
+        },
+        {
+            "id": "22222222-aaaa-bbbb-cccc-dddddddddddd",
+            "name": "Shared | Bot",
+            "server": {"name": "lab", "on": "lab"},
+        },
+    ]
+    laptop_rows = [
+        {"id": "1111aaaa-2222-4333-8444-555566667777", "name": "Remote | Bot"},
+        {"id": "11111111-aaaa-bbbb-cccc-dddddddddddd", "name": "Shared | Bot"},
+    ]
+    lab_rows = [{"id": "22222222-aaaa-bbbb-cccc-dddddddddddd", "name": "Shared | Bot"}]
+    bots = orca(
+        tmp_path,
+        plots,
+        local={"rows": local_rows},
+        laptop={"rows": laptop_rows},
+        lab={"rows": lab_rows},
+    )
     result = launch(
         world,
         str(repo),
         "example-app",
         "example-app-worker",
         "--managed-by",
-        f"bot:{address}",
+        named,
         ok=None,
         **bots,
     )
-    assert result.returncode != 0
-    refusal = f"--managed-by bot:{address}: Orca did not list its bots: unreadable_reply"
-    assert refusal in result.stderr
-    assert not (repo / ".worktrees/example-app-worker").exists()
-
-
-def test_redispatch_refuses_a_name_and_id_collision(tmp_path):
-    world = machine(tmp_path)
-    plots = declare(tmp_path / "plots-declared", "example-app", "committed", commit="allow")
-    repo = target(tmp_path / "repo")
-    manager = {"id": LOCAL_ID, "name": "Build | Manager"}
-    args = (str(repo), "example-app", "example-app-worker")
-    route = f"bot:{LOCAL_ID}"
-    launch(world, *args, "--managed-by", route, **orca(tmp_path, plots, local={"rows": [manager]}))
-    collision = {"id": PAIRED_ID, "name": LOCAL_ID}
-    env = orca(tmp_path, plots, local={"rows": [manager, collision]})
-    refused = launch(world, *args, "--redispatch", ok=None, **env)
-    assert refused.returncode != 0 and "ambiguous bot address" in refused.stderr
+    if refusal:
+        assert result.returncode != 0 and refusal in result.stderr
+        assert not (repo / ".worktrees/example-app-worker").exists()
+        return
+    assert result.returncode == 0, result.stderr
     state = repo / ".git/worktrees/example-app-worker/slopmeister-config/state.json"
-    assert json.loads(state.read_text())["manager_run"] == route
+    assert json.loads(state.read_text())["manager_run"] == saved
+    route = f"SLOPMEISTER_PROMPT_ROUTE={saved}"
+    assert routed(result.stdout, route)
+    again = launch(world, str(repo), "example-app", "example-app-worker", "--redispatch", **bots)
+    assert routed(again.stdout, route) and "not live" not in again.stderr
