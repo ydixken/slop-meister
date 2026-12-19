@@ -24,7 +24,7 @@ Use ASD-STE100 in operator-facing output. Write short, active sentences with com
 
 Document constraints and decisions, never history or unused mechanisms. Comment why, not when or who. Prefer well-known tools unless a new one removes a demonstrated problem.
 
-For auto mode refusals of ordered actions give the exact `!` command once immediately. Diagnose other errors before halting, take the smallest safe fix and retry. Seek approval on a prompt. Retry transient external failures without side effects at most twice. Stop only for a true side effect, security must-fix or exhausted diagnosis. Give the cause, recommendation and next action.
+For auto mode refusals of ordered actions give the exact `!` command once immediately. Diagnose other errors before halting, take the smallest safe fix and retry. Size timeouts tightly, poll with deadlines, never sleep fixed, diagnose expiries. Seek approval on a prompt. Retry transient external failures without side effects at most twice. Stop only for a true side effect, security must-fix or exhausted diagnosis. Give the cause, recommendation and next action.
 
 Use delivered `prune` to reassess proposals, findings and outputs for validity and needless complexity.
 
